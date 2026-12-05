@@ -58,8 +58,8 @@
         title: 'Terms of Service',
         paragraphs: [
           'JJKhozatech Cloud Kitchen connects customers with approved local partner kitchens through one ordering platform.',
-          'Customer accounts are intended for personal ordering only. You are responsible for keeping your password private and ensuring your account details stay accurate.',
-          'Orders are prepared by approved, active partner kitchens and tracked from confirmation through quality checks and collection or delivery.',
+          'Customer accounts are intended for personal ordering. Kitchen partner applications are reviewed and approved by our team before a kitchen goes live.',
+          'You are responsible for keeping your password private and ensuring your account details stay accurate.',
         ],
       },
       privacy: {
@@ -173,7 +173,14 @@
   function renderSignedInCard(card, user) {
     var displayName = (user.displayName || '').trim() || (user.email ? user.email.split('@')[0] : 'Customer');
     var email = user.email || '';
-    var roleLabel = (user.role || 'CUSTOMER').toUpperCase();
+    var partnerApp = user.partnerApplication || null;
+    var isPartnerApplicant =
+      Boolean(partnerApp) ||
+      user.accountType === 'kitchen_partner' ||
+      user.partnerApplicationStatus === 'APPLIED';
+    var roleLabel = isPartnerApplicant
+      ? 'KITCHEN PARTNER · PENDING REVIEW'
+      : (user.role || 'CUSTOMER').toUpperCase();
     var providerLabel = user.providerLabel || 'Email & Password';
     var memberSince = formatMemberDate(user.createdAt);
     var initial = displayName.charAt(0).toUpperCase() || 'J';
@@ -230,8 +237,29 @@
 
     var copy = document.createElement('p');
     copy.className = 'signed-in-copy';
-    copy.textContent =
-      'Your JJKhozatech customer account is active and authenticated. You are ready to explore approved local kitchens in your neighbourhood.';
+    if (isPartnerApplicant) {
+      var kitchenTitle = (partnerApp && partnerApp.businessName) || user.kitchenName || '';
+      var areaTitle = (partnerApp && partnerApp.serviceArea) || user.serviceArea || '';
+      if (kitchenTitle && areaTitle) {
+        copy.textContent =
+          'Your kitchen partner application for ' +
+          kitchenTitle +
+          ' (' +
+          areaTitle +
+          ') has been received. Our team will review and approve your application before your kitchen goes live.';
+      } else if (kitchenTitle) {
+        copy.textContent =
+          'Your kitchen partner application for ' +
+          kitchenTitle +
+          ' has been received. Our team will review and approve your application before your kitchen goes live.';
+      } else {
+        copy.textContent =
+          'Your kitchen partner application has been submitted. Our team will review and approve your application before your kitchen goes live.';
+      }
+    } else {
+      copy.textContent =
+        'Your JJKhozatech customer account is active and authenticated. You are ready to explore approved local kitchens in your neighbourhood.';
+    }
     card.appendChild(copy);
 
     var signOutBtn = document.createElement('button');
@@ -288,10 +316,16 @@
       if (primaryForm) primaryForm.hidden = true;
       if (resetPanel) resetPanel.hidden = true;
       if (accountSwitch) accountSwitch.hidden = true;
-      if (headingKicker) headingKicker.textContent = 'YOU ARE SIGNED IN';
+      var isPartner =
+        Boolean(activeUser.partnerApplication) ||
+        activeUser.accountType === 'kitchen_partner' ||
+        activeUser.partnerApplicationStatus === 'APPLIED';
+      if (headingKicker) headingKicker.textContent = isPartner ? 'APPLICATION RECEIVED' : 'YOU ARE SIGNED IN';
       if (headingTitle) headingTitle.textContent = 'Welcome to the kitchen.';
       if (headingSubtitle) {
-        headingSubtitle.textContent = 'Your customer profile is verified and ready to order.';
+        headingSubtitle.textContent = isPartner
+          ? 'Your kitchen partner application is currently being reviewed by our team.'
+          : 'Your customer profile is verified and ready to order.';
       }
     } else if (authState.resetMode && resetPanel) {
       signedInCard.hidden = true;
@@ -357,9 +391,74 @@
     });
   }
 
+  // Account type selector ("I'm here to") on signup.html
+  var signupFormEl = document.querySelector('form[data-form="signup"]');
+  var roleCards = Array.from(document.querySelectorAll('[data-role-card]'));
+  var roleRadios = Array.from(document.querySelectorAll('input[name="accountType"]'));
+  var partnerFieldsWrap = document.querySelector('[data-partner-fields]');
+  var signupSubmitLabel = document.querySelector('[data-submit-label]');
+  var legalLineEl = document.querySelector('[data-legal-line]');
+
+  function getSelectedAccountType() {
+    var checked = roleRadios.find(function (r) { return r.checked; });
+    return checked && checked.value === 'kitchen_partner' ? 'kitchen_partner' : 'customer';
+  }
+
+  function syncAccountTypeUI() {
+    var selectedType = getSelectedAccountType();
+    var isPartner = selectedType === 'kitchen_partner';
+
+    roleCards.forEach(function (card) {
+      var cardType = card.getAttribute('data-role-card');
+      card.classList.toggle('is-selected', cardType === selectedType);
+    });
+
+    if (partnerFieldsWrap) {
+      partnerFieldsWrap.hidden = !isPartner;
+    }
+
+    if (signupSubmitLabel) {
+      signupSubmitLabel.textContent = isPartner
+        ? 'Apply as a kitchen partner'
+        : 'Create customer account';
+    }
+
+    if (legalLineEl) {
+      legalLineEl.textContent = isPartner
+        ? 'Kitchen partner applications are reviewed and approved by our team before going live.'
+        : 'By continuing, you agree to use JJKhozatech for customer ordering.';
+    }
+
+    if (!isPartner && signupFormEl) {
+      setError(signupFormEl, 'kitchenName', '');
+      setError(signupFormEl, 'serviceArea', '');
+    }
+  }
+
+  if (roleRadios.length > 0) {
+    roleRadios.forEach(function (radio) {
+      radio.addEventListener('change', function () {
+        if (notice && notice.classList.contains('is-error')) hideNotice();
+        syncAccountTypeUI();
+      });
+    });
+    syncAccountTypeUI();
+  }
+
   window.JJKAuthUI = {
     showNotice: showNotice,
     hideNotice: hideNotice,
+    getSelectedAccountType: getSelectedAccountType,
+    getPartnerDraft: function () {
+      if (!signupFormEl || getSelectedAccountType() !== 'kitchen_partner') {
+        return { accountType: 'customer' };
+      }
+      return {
+        accountType: 'kitchen_partner',
+        kitchenName: signupFormEl.elements.kitchenName ? signupFormEl.elements.kitchenName.value.trim() : '',
+        serviceArea: signupFormEl.elements.serviceArea ? signupFormEl.elements.serviceArea.value.trim() : '',
+      };
+    },
     setOAuthUser: function (user) {
       authState.oauthUser = user;
       syncAuthView();
@@ -386,6 +485,8 @@
           email: data.user.email,
           phoneNumber: data.user.phoneNumber || '',
           role: data.user.role || 'CUSTOMER',
+          accountType: data.user.accountType || 'customer',
+          partnerApplication: data.user.partnerApplication || null,
           createdAt: data.user.createdAt,
           providerLabel: 'Email & Password',
         };
@@ -469,6 +570,20 @@
         if (!phoneCharsPattern.test(trimmed) || digits.length < 9 || digits.length > 15) {
           return 'Enter a valid phone number (9 to 15 digits).';
         }
+        return '';
+      },
+      kitchenName: function (v) {
+        if (getSelectedAccountType() !== 'kitchen_partner') return '';
+        var name = v.trim();
+        if (name.length < 2) return 'Enter your kitchen or business name.';
+        if (name.length > 120) return 'Kitchen name is too long.';
+        return '';
+      },
+      serviceArea: function (v) {
+        if (getSelectedAccountType() !== 'kitchen_partner') return '';
+        var area = v.trim();
+        if (area.length < 2) return 'Enter your neighbourhood or service area.';
+        if (area.length > 120) return 'Service area is too long.';
         return '';
       },
       password: validateStrongPassword,
@@ -709,18 +824,34 @@
         return;
       }
 
+      var selectedType = formType === 'signup' ? getSelectedAccountType() : 'customer';
+      var isPartnerSignup = formType === 'signup' && selectedType === 'kitchen_partner';
+
       var restoreSubmit = setButtonLoading(
         submitBtn,
-        formType === 'signup' ? 'Creating account...' : 'Logging in...'
+        formType === 'signup'
+          ? isPartnerSignup
+            ? 'Submitting application...'
+            : 'Creating account...'
+          : 'Logging in...'
       );
 
       var endpoint = formType === 'signup' ? '/api/auth/register' : '/api/auth/login';
       var payload =
         formType === 'signup'
           ? {
+              accountType: selectedType,
               fullName: form.elements.fullName.value.trim(),
               email: form.elements.email.value.trim(),
               phoneNumber: form.elements.phoneNumber.value.trim(),
+              kitchenName:
+                isPartnerSignup && form.elements.kitchenName
+                  ? form.elements.kitchenName.value.trim()
+                  : undefined,
+              serviceArea:
+                isPartnerSignup && form.elements.serviceArea
+                  ? form.elements.serviceArea.value.trim()
+                  : undefined,
               password: form.elements.password.value,
               confirmPassword: form.elements.confirmPassword.value,
               termsAccepted: Boolean(form.elements.terms.checked),
@@ -764,6 +895,7 @@
           var user = result.data.user;
           if (formType === 'signup') {
             form.reset();
+            syncAccountTypeUI();
             if (strengthWrap) strengthWrap.hidden = true;
             try {
               window.sessionStorage.setItem(
@@ -772,13 +904,20 @@
                   email: user.email,
                   message:
                     result.data.message ||
-                    'Account created successfully! Sign in with your email and password.',
+                    (isPartnerSignup
+                      ? 'Kitchen partner application submitted! Our team will review and approve your application.'
+                      : 'Account created successfully! Sign in with your email and password.'),
                 })
               );
             } catch {
               // Ignore storage restrictions
             }
-            showNotice('Account created! Redirecting you to the sign-in page...', 'success');
+            showNotice(
+              isPartnerSignup
+                ? 'Application submitted! Redirecting you to the sign-in page...'
+                : 'Account created! Redirecting you to the sign-in page...',
+              'success'
+            );
             window.setTimeout(function () {
               window.location.href = 'index.html?registered=1';
             }, 700);
@@ -791,6 +930,8 @@
             email: user.email,
             phoneNumber: user.phoneNumber || '',
             role: user.role || 'CUSTOMER',
+            accountType: user.accountType || 'customer',
+            partnerApplication: user.partnerApplication || null,
             createdAt: user.createdAt,
             providerLabel: 'Email & Password',
           };

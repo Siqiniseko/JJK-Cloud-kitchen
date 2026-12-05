@@ -184,7 +184,121 @@ button, input { font: inherit; letter-spacing: inherit; color: inherit; backgrou
 .remember-check { align-items: center; font-size: 10px; color: #6e7b74; }
 .remember-check .custom-check { margin-top: 0; }
 .login-form { gap: 17px; }
-.signup-form { gap: 10px; }
+.signup-form { gap: 11px; }
+
+/* Account type selector cards ("I'm here to") */
+.role-picker { border: 0; padding: 0; margin: 0 0 4px; min-width: 0; }
+.role-picker-legend { display: block; margin: 0 0 8px; color: #1b3931; font-size: 11px; font-weight: 700; letter-spacing: .01em; }
+.role-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: stretch; }
+.role-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 13px 13px 14px;
+  border: 1.5px solid #e4e1d6;
+  border-radius: 14px;
+  background: #fffefb;
+  cursor: pointer;
+  transition: border-color .18s ease, background-color .18s ease, box-shadow .18s ease, transform .18s ease;
+}
+.role-card input[type="radio"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  margin: 0;
+  pointer-events: none;
+}
+.role-card:hover {
+  border-color: #c3ccc0;
+  background: #fcfaf4;
+  transform: translateY(-1px);
+}
+.role-card:has(input:focus-visible) {
+  outline: 3px solid hsl(154 22% 42% / .3);
+  outline-offset: 2px;
+}
+.role-card.is-selected,
+.role-card:has(input:checked) {
+  border-color: #183e35;
+  background: #f5f6f0;
+  box-shadow: 0 4px 14px hsl(165 28% 18% / .08);
+}
+.role-card-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.role-card-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: #f1efe7;
+  color: #2c4a40;
+  transition: background-color .18s ease, color .18s ease;
+}
+.role-card.is-selected .role-card-icon,
+.role-card:has(input:checked) .role-card-icon {
+  background: #e4ebe5;
+  color: #183e35;
+}
+.role-card-check {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1.5px solid #d4d3c9;
+  display: grid;
+  place-items: center;
+  color: transparent;
+  background: transparent;
+  flex-shrink: 0;
+  transition: background-color .18s ease, border-color .18s ease, color .18s ease;
+}
+.role-card-check svg { opacity: 0; transition: opacity .15s ease; }
+.role-card.is-selected .role-card-check,
+.role-card:has(input:checked) .role-card-check {
+  border-color: #183e35;
+  background: #183e35;
+  color: #fff8ec;
+}
+.role-card.is-selected .role-card-check svg,
+.role-card:has(input:checked) .role-card-check svg { opacity: 1; }
+.role-card-title {
+  color: #1b3931;
+  font: 700 12px/1.3 var(--app-font-sans);
+  letter-spacing: -.01em;
+}
+.role-card-desc {
+  margin-top: 4px;
+  color: #75817b;
+  font-size: 10px;
+  line-height: 1.48;
+}
+.partner-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.partner-review-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid #dde3d5;
+  border-radius: 9px;
+  background: #f4f6f0;
+  color: #415d4d;
+  font-size: 10px;
+  line-height: 1.5;
+}
+.partner-review-note svg { flex: 0 0 auto; margin-top: 1px; color: #244d40; }
+
 .auth-notice { position: relative; display: flex; gap: 10px; align-items: flex-start; margin: -7px 0 15px; padding: 11px 34px 11px 11px; border: 1px solid #d9dfcc; border-radius: 9px; color: #415d4d; background: #f0f3e7; font-size: 10px; line-height: 1.55; }
 .auth-notice.is-error { border-color: #e8c4ba; color: #8f3b2e; background: #fdf2ef; }
 .auth-notice.is-error .notice-mark { color: #b95342; }
@@ -299,6 +413,13 @@ button, input { font: inherit; letter-spacing: inherit; color: inherit; backgrou
   .form-heading h2 { font-size: 29px; }
   .form-subtitle { max-width: 315px; }
   .auth-form { gap: 12px; }
+  .role-picker-legend { font-size: 12px; margin-bottom: 9px; }
+  .role-cards { gap: 11px; }
+  .role-card { padding: 14px 13px 15px; border-radius: 15px; }
+  .role-card-icon { width: 38px; height: 38px; border-radius: 10px; }
+  .role-card-check { width: 22px; height: 22px; }
+  .role-card-title { font-size: 13px; }
+  .role-card-desc { font-size: 11px; line-height: 1.45; }
   .input-shell, .input-shell input { min-height: 45px; }
   .form-bottom { align-items: flex-start; flex-direction: column; gap: 9px; padding-top: 18px; }
   .form-bottom p { text-align: left; }

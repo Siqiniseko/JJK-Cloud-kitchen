@@ -35,6 +35,28 @@
           "description": "Optional profile avatar URL.",
           "maxLength": 500
         },
+        "accountType": {
+          "type": "string",
+          "description": "How the user is joining JJKhozatech (customer ordering or kitchen partner applicant).",
+          "enum": ["customer", "kitchen_partner"]
+        },
+        "partnerApplicationStatus": {
+          "type": "string",
+          "description": "Kitchen partner application status (client writes strictly restricted to APPLIED until team review).",
+          "enum": ["APPLIED"]
+        },
+        "kitchenName": {
+          "type": "string",
+          "description": "Optional kitchen or business name provided on kitchen partner application.",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "serviceArea": {
+          "type": "string",
+          "description": "Optional neighbourhood or service area provided on kitchen partner application.",
+          "minLength": 2,
+          "maxLength": 120
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

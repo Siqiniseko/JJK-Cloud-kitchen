@@ -255,6 +255,8 @@ function toUserDto(user) {
     email: user.email,
     phoneNumber: user.phoneNumber,
     role: user.role,
+    accountType: user.partnerApplication ? 'kitchen_partner' : user.accountType || 'customer',
+    partnerApplication: user.partnerApplication || null,
     dashboardRoute: ROLE_DASHBOARD_ROUTES[user.role] || ROLE_DASHBOARD_ROUTES.CUSTOMER,
     active: user.active,
     createdAt: user.createdAt,
@@ -271,14 +273,18 @@ app.get('/api/health', (_req, res) => {
   });
 });
 
-// POST /api/auth/register — Public customer self-registration (BCrypt + Supabase PostgreSQL)
+// POST /api/auth/register — Public customer self-registration & kitchen partner application (BCrypt + Supabase PostgreSQL)
 app.post('/api/auth/register', checkRateLimit, verifyCsrfForMutation, async (req, res) => {
   try {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const accountType = body.accountType === 'kitchen_partner' ? 'kitchen_partner' : 'customer';
+    const isPartnerApplication = accountType === 'kitchen_partner';
     const fullName = typeof body.fullName === 'string' ? body.fullName.trim() : '';
     const emailRaw = typeof body.email === 'string' ? body.email.trim() : '';
     const email = emailRaw.toLowerCase();
     const phoneNumber = typeof body.phoneNumber === 'string' ? body.phoneNumber.trim() : '';
+    const kitchenName = typeof body.kitchenName === 'string' ? body.kitchenName.trim() : '';
+    const serviceArea = typeof body.serviceArea === 'string' ? body.serviceArea.trim() : '';
     const password = typeof body.password === 'string' ? body.password : '';
     const confirmPassword = typeof body.confirmPassword === 'string' ? body.confirmPassword : '';
     const termsAccepted = body.termsAccepted === true;
@@ -298,6 +304,20 @@ app.post('/api/auth/register', checkRateLimit, verifyCsrfForMutation, async (req
       fieldErrors.phoneNumber = 'Enter your phone number.';
     } else if (!isValidPhoneNumber(phoneNumber)) {
       fieldErrors.phoneNumber = 'Enter a valid phone number (9 to 15 digits).';
+    }
+
+    if (isPartnerApplication) {
+      if (kitchenName.length < 2) {
+        fieldErrors.kitchenName = 'Enter your kitchen or business name.';
+      } else if (kitchenName.length > 120) {
+        fieldErrors.kitchenName = 'Kitchen name is too long.';
+      }
+
+      if (serviceArea.length < 2) {
+        fieldErrors.serviceArea = 'Enter your neighbourhood or service area.';
+      } else if (serviceArea.length > 120) {
+        fieldErrors.serviceArea = 'Service area is too long.';
+      }
     }
 
     if (password.length < 8) {
@@ -341,7 +361,23 @@ app.post('/api/auth/register', checkRateLimit, verifyCsrfForMutation, async (req
       email,
       phoneNumber,
       passwordHash,
+      accountType,
+      kitchenName: isPartnerApplication ? kitchenName : undefined,
+      serviceArea: isPartnerApplication ? serviceArea : undefined,
     });
+
+    if (isPartnerApplication) {
+      await repo.recordAudit(
+        user.id,
+        'KITCHEN_PARTNER_APPLIED',
+        user.id,
+        `Kitchen partner application submitted for ${kitchenName} (${serviceArea}) — status: APPLIED`
+      );
+      return res.status(201).json({
+        message: `Application submitted for ${kitchenName}! Our team will review and approve your kitchen partner application. You can log in anytime to view your status.`,
+        user: toUserDto(user),
+      });
+    }
 
     await repo.recordAudit(user.id, 'CUSTOMER_REGISTER', user.id, 'Customer account registered via email');
 

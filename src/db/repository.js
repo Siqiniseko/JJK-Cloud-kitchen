@@ -23,7 +23,7 @@ const supabase = useSupabase
 
 let cachedCustomerRoleId = null;
 
-function mapSupabaseUserRow(row) {
+function mapSupabaseUserRow(row, partnerApplication = null) {
   if (!row) return null;
   const roleName =
     row.roles && typeof row.roles === 'object'
@@ -38,10 +38,39 @@ function mapSupabaseUserRow(row) {
     phoneNumber: row.phone_number,
     passwordHash: row.password_hash,
     role: roleName || 'CUSTOMER',
+    accountType: partnerApplication ? 'kitchen_partner' : 'customer',
+    partnerApplication,
     active: Boolean(row.is_active),
     tokenVersion: Number(row.token_version) || 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+  };
+}
+
+async function fetchPartnerApplicationForUser(userId) {
+  if (!supabase || !userId) return null;
+  const { data: partnerRow, error: partnerErr } = await supabase
+    .from('kitchen_partners')
+    .select('id, business_name, status, created_at')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (partnerErr || !partnerRow) return null;
+
+  const { data: kitchenRow } = await supabase
+    .from('kitchens')
+    .select('service_area')
+    .eq('partner_id', partnerRow.id)
+    .limit(1)
+    .maybeSingle();
+
+  return {
+    id: partnerRow.id,
+    businessName: partnerRow.business_name,
+    serviceArea: kitchenRow ? kitchenRow.service_area : '',
+    status: partnerRow.status || 'APPLIED',
+    appliedAt: partnerRow.created_at,
   };
 }
 
@@ -85,7 +114,9 @@ const repository = {
       console.error('Supabase findUserByEmail error:', error.message);
       throw new Error('Database lookup failed.', { cause: error });
     }
-    return mapSupabaseUserRow(data);
+    if (!data) return null;
+    const partnerApp = await fetchPartnerApplicationForUser(data.id);
+    return mapSupabaseUserRow(data, partnerApp);
   },
 
   async findUserById(id) {
@@ -101,10 +132,22 @@ const repository = {
       console.error('Supabase findUserById error:', error.message);
       throw new Error('Database lookup failed.', { cause: error });
     }
-    return mapSupabaseUserRow(data);
+    if (!data) return null;
+    const partnerApp = await fetchPartnerApplicationForUser(data.id);
+    return mapSupabaseUserRow(data, partnerApp);
   },
 
-  async createCustomerUser({ fullName, email, phoneNumber, passwordHash }) {
+  async createCustomerUser({
+    fullName,
+    email,
+    phoneNumber,
+    passwordHash,
+    accountType = 'customer',
+    kitchenName = '',
+    serviceArea = '',
+  }) {
+    const isPartner = accountType === 'kitchen_partner';
+
     if (!supabase) {
       if (memUsersByEmail.has(email)) {
         const dupErr = new Error('Duplicate email');
@@ -112,6 +155,15 @@ const repository = {
         throw dupErr;
       }
       const now = new Date().toISOString();
+      const partnerApplication = isPartner
+        ? {
+            id: crypto.randomUUID(),
+            businessName: kitchenName,
+            serviceArea,
+            status: 'APPLIED',
+            appliedAt: now,
+          }
+        : null;
       const user = {
         id: crypto.randomUUID(),
         fullName,
@@ -119,6 +171,8 @@ const repository = {
         phoneNumber,
         passwordHash,
         role: 'CUSTOMER',
+        accountType: isPartner ? 'kitchen_partner' : 'customer',
+        partnerApplication,
         active: true,
         tokenVersion: 1,
         createdAt: now,
@@ -164,7 +218,44 @@ const repository = {
       console.error('Supabase create customer profile error:', custErr.message);
     }
 
-    return mapSupabaseUserRow(insertedUser);
+    let partnerApplication = null;
+    if (isPartner) {
+      const { data: partnerRow, error: partnerErr } = await supabase
+        .from('kitchen_partners')
+        .insert({
+          user_id: insertedUser.id,
+          business_name: kitchenName,
+          contact_email: email,
+          contact_phone: phoneNumber,
+          status: 'APPLIED',
+        })
+        .select('id, business_name, status, created_at')
+        .single();
+
+      if (partnerErr) {
+        console.error('Supabase create kitchen partner application error:', partnerErr.message);
+      } else if (partnerRow) {
+        const { error: kitchenErr } = await supabase.from('kitchens').insert({
+          partner_id: partnerRow.id,
+          name: kitchenName,
+          location: serviceArea,
+          service_area: serviceArea,
+          status: 'APPLIED',
+        });
+        if (kitchenErr) {
+          console.error('Supabase create kitchen record error:', kitchenErr.message);
+        }
+        partnerApplication = {
+          id: partnerRow.id,
+          businessName: partnerRow.business_name,
+          serviceArea,
+          status: partnerRow.status || 'APPLIED',
+          appliedAt: partnerRow.created_at,
+        };
+      }
+    }
+
+    return mapSupabaseUserRow(insertedUser, partnerApplication);
   },
 
   async updateUserPasswordAndBumpVersion(userId, newPasswordHash, nextTokenVersion) {

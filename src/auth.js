@@ -53,18 +53,41 @@ function formatProviderLabel(providerId) {
   return 'Account';
 }
 
-function buildSanitizedProfile(user, providerId) {
+function buildSanitizedProfile(user, providerId, partnerDraft) {
   const rawEmail = (user.email || '').trim().slice(0, 254);
   const fallbackName = rawEmail.includes('@') ? rawEmail.split('@')[0] : 'Customer';
   const displayName = ((user.displayName || fallbackName).trim() || 'Customer').slice(0, 120);
   const rawPhoto = typeof user.photoURL === 'string' ? user.photoURL.trim().slice(0, 500) : '';
+  const accountType =
+    partnerDraft && partnerDraft.accountType === 'kitchen_partner'
+      ? 'kitchen_partner'
+      : 'customer';
+  const kitchenName =
+    accountType === 'kitchen_partner' && typeof partnerDraft?.kitchenName === 'string'
+      ? partnerDraft.kitchenName.trim().slice(0, 120)
+      : '';
+  const serviceArea =
+    accountType === 'kitchen_partner' && typeof partnerDraft?.serviceArea === 'string'
+      ? partnerDraft.serviceArea.trim().slice(0, 120)
+      : '';
 
   const profile = {
     uid: user.uid,
     displayName,
     email: rawEmail,
     provider: resolveProviderId(user, providerId),
+    accountType,
   };
+
+  if (accountType === 'kitchen_partner') {
+    profile.partnerApplicationStatus = 'APPLIED';
+    if (kitchenName.length >= 2) {
+      profile.kitchenName = kitchenName;
+    }
+    if (serviceArea.length >= 2) {
+      profile.serviceArea = serviceArea;
+    }
+  }
 
   if (rawPhoto && (rawPhoto.startsWith('https://') || rawPhoto.startsWith('http://'))) {
     profile.photoURL = rawPhoto;
@@ -73,17 +96,17 @@ function buildSanitizedProfile(user, providerId) {
   return profile;
 }
 
-async function syncUserProfile(user, providerId) {
+async function syncUserProfile(user, providerId, partnerDraft) {
   if (!user || !user.uid || !UID_PATTERN.test(user.uid) || user.uid.length > 128) {
-    return;
+    return null;
   }
   if (!user.emailVerified || !user.email || user.email.trim().length < 3) {
-    return;
+    return null;
   }
 
   const profilePath = `users/${user.uid}`;
   const userRef = doc(db, 'users', user.uid);
-  const profile = buildSanitizedProfile(user, providerId);
+  const profile = buildSanitizedProfile(user, providerId, partnerDraft);
 
   let existingSnap;
   try {
@@ -93,6 +116,7 @@ async function syncUserProfile(user, providerId) {
   }
 
   if (existingSnap && existingSnap.exists()) {
+    const existingData = existingSnap.data() || {};
     const updatePayload = {
       displayName: profile.displayName,
       email: profile.email,
@@ -102,20 +126,44 @@ async function syncUserProfile(user, providerId) {
     if (profile.photoURL) {
       updatePayload.photoURL = profile.photoURL;
     }
+    if (profile.accountType === 'kitchen_partner' && existingData.accountType !== 'kitchen_partner') {
+      updatePayload.accountType = 'kitchen_partner';
+      updatePayload.partnerApplicationStatus = 'APPLIED';
+    }
+    if (profile.kitchenName) {
+      updatePayload.kitchenName = profile.kitchenName;
+    }
+    if (profile.serviceArea) {
+      updatePayload.serviceArea = profile.serviceArea;
+    }
     try {
       await updateDoc(userRef, updatePayload);
     } catch (error) {
       handleFirestoreError(error, OperationType.UPDATE, profilePath);
     }
+    return {
+      ...existingData,
+      ...updatePayload,
+    };
   } else {
     const createPayload = {
       uid: profile.uid,
       displayName: profile.displayName,
       email: profile.email,
       provider: profile.provider,
+      accountType: profile.accountType,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
+    if (profile.partnerApplicationStatus) {
+      createPayload.partnerApplicationStatus = profile.partnerApplicationStatus;
+    }
+    if (profile.kitchenName) {
+      createPayload.kitchenName = profile.kitchenName;
+    }
+    if (profile.serviceArea) {
+      createPayload.serviceArea = profile.serviceArea;
+    }
     if (profile.photoURL) {
       createPayload.photoURL = profile.photoURL;
     }
@@ -124,6 +172,7 @@ async function syncUserProfile(user, providerId) {
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, profilePath);
     }
+    return createPayload;
   }
 }
 
@@ -160,6 +209,12 @@ async function handleProviderSignIn(providerKey, buttons) {
   hideNotice();
 
   const isSignupPage = Boolean(document.querySelector('form[data-form="signup"]'));
+  const partnerDraft =
+    isSignupPage && window.JJKAuthUI && typeof window.JJKAuthUI.getPartnerDraft === 'function'
+      ? window.JJKAuthUI.getPartnerDraft()
+      : { accountType: 'customer' };
+  const isPartnerApply = partnerDraft.accountType === 'kitchen_partner';
+
   const provider =
     providerKey === 'apple' ? new OAuthProvider('apple.com') : new GoogleAuthProvider();
 
@@ -187,19 +242,48 @@ async function handleProviderSignIn(providerKey, buttons) {
     const result = await signInWithPopup(auth, provider);
     const providerId = providerKey === 'apple' ? 'apple.com' : 'google.com';
 
+    let syncedProfile = null;
     try {
-      await syncUserProfile(result.user, providerId);
+      syncedProfile = await syncUserProfile(result.user, providerId, partnerDraft);
     } catch (syncError) {
       console.error('Profile sync error:', syncError);
     }
 
-    const actionVerb = isSignupPage ? 'signed up' : 'signed in';
-    showNotice(
-      `Successfully ${actionVerb} with ${formatProviderLabel(providerId)} as ${
-        result.user.email || result.user.displayName || 'your account'
-      }.`,
-      'success'
-    );
+    if (window.JJKAuthUI && typeof window.JJKAuthUI.setOAuthUser === 'function') {
+      window.JJKAuthUI.setOAuthUser({
+        displayName:
+          result.user.displayName || (result.user.email ? result.user.email.split('@')[0] : 'Customer'),
+        email: result.user.email || '',
+        photoURL: result.user.photoURL || '',
+        role: 'CUSTOMER',
+        accountType:
+          (syncedProfile && syncedProfile.accountType) ||
+          (isPartnerApply ? 'kitchen_partner' : 'customer'),
+        partnerApplicationStatus:
+          (syncedProfile && syncedProfile.partnerApplicationStatus) ||
+          (isPartnerApply ? 'APPLIED' : undefined),
+        kitchenName: (syncedProfile && syncedProfile.kitchenName) || partnerDraft.kitchenName || '',
+        serviceArea: (syncedProfile && syncedProfile.serviceArea) || partnerDraft.serviceArea || '',
+        providerLabel: formatProviderLabel(providerId),
+      });
+    }
+
+    if (isPartnerApply) {
+      showNotice(
+        `Kitchen partner application submitted via ${formatProviderLabel(providerId)} for ${
+          result.user.email || result.user.displayName || 'your account'
+        }. Our team will review and approve your application.`,
+        'success'
+      );
+    } else {
+      const actionVerb = isSignupPage ? 'signed up' : 'signed in';
+      showNotice(
+        `Successfully ${actionVerb} with ${formatProviderLabel(providerId)} as ${
+          result.user.email || result.user.displayName || 'your account'
+        }.`,
+        'success'
+      );
+    }
   } catch (error) {
     console.error(`${providerKey} sign-in error:`, error);
     showNotice(getFriendlyAuthError(error, providerKey), 'error');
@@ -228,15 +312,30 @@ function initAuth() {
     });
   });
 
-  onAuthStateChanged(auth, (user) => {
+  onAuthStateChanged(auth, async (user) => {
     if (!window.JJKAuthUI || typeof window.JJKAuthUI.setOAuthUser !== 'function') return;
     if (user) {
       const providerId = resolveProviderId(user);
+      let storedProfile = null;
+      if (UID_PATTERN.test(user.uid) && user.uid.length <= 128) {
+        try {
+          const snap = await getDoc(doc(db, 'users', user.uid));
+          if (snap.exists()) {
+            storedProfile = snap.data();
+          }
+        } catch {
+          // Profile may not exist yet during initial sign-up
+        }
+      }
       window.JJKAuthUI.setOAuthUser({
         displayName: user.displayName || (user.email ? user.email.split('@')[0] : 'Customer'),
         email: user.email || '',
         photoURL: user.photoURL || '',
         role: 'CUSTOMER',
+        accountType: (storedProfile && storedProfile.accountType) || 'customer',
+        partnerApplicationStatus: storedProfile && storedProfile.partnerApplicationStatus,
+        kitchenName: (storedProfile && storedProfile.kitchenName) || '',
+        serviceArea: (storedProfile && storedProfile.serviceArea) || '',
         providerLabel: formatProviderLabel(providerId),
       });
     } else {

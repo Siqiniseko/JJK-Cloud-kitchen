@@ -35,17 +35,38 @@ service cloud.firestore {
     // Validation Blueprint for UserProfile (synchronized with firebase-blueprint.json)
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'displayName', 'email', 'provider', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'email', 'provider', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'email',
+          'provider',
+          'photoURL',
+          'accountType',
+          'partnerApplicationStatus',
+          'kitchenName',
+          'serviceArea',
+          'createdAt',
+          'updatedAt'
+        ])
         && data.uid is string && data.uid == request.auth.uid && isValidId(data.uid)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
         && data.provider is string && data.provider in ['google.com', 'apple.com']
         && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && (!('accountType' in data) || (data.accountType is string && data.accountType in ['customer', 'kitchen_partner']))
+        && (!('partnerApplicationStatus' in data) || (
+          data.partnerApplicationStatus is string
+          && data.partnerApplicationStatus == 'APPLIED'
+          && ('accountType' in data)
+          && data.accountType == 'kitchen_partner'
+        ))
+        && (!('kitchenName' in data) || (data.kitchenName is string && data.kitchenName.size() >= 2 && data.kitchenName.size() <= 120))
+        && (!('serviceArea' in data) || (data.serviceArea is string && data.serviceArea.size() >= 2 && data.serviceArea.size() <= 120))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
-    // Private customer profiles — strict PII isolation, owner-only access, zero listing
+    // Private customer & partner applicant profiles — strict PII isolation, owner-only access, zero listing
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
       allow list: if false;
@@ -70,6 +91,22 @@ service cloud.firestore {
         && (
           // Action: Sync customer profile from OAuth sign-in
           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'provider', 'photoURL', 'updatedAt'])
+          // Action: Submit pending kitchen partner application (strictly APPLIED status)
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'email',
+              'provider',
+              'photoURL',
+              'accountType',
+              'partnerApplicationStatus',
+              'kitchenName',
+              'serviceArea',
+              'updatedAt'
+            ])
+            && incoming().accountType == 'kitchen_partner'
+            && incoming().partnerApplicationStatus == 'APPLIED'
+          )
         );
 
       allow delete: if isSignedIn() && isVerified() && isValidId(userId) && isOwner(userId);
