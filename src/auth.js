@@ -192,8 +192,10 @@ function getFriendlyAuthError(error, providerKey) {
         : 'Google sign-in is not enabled in Firebase Authentication settings.';
     case 'auth/account-exists-with-different-credential':
       return 'An account already exists with this email using a different sign-in method. Try signing in with your original provider.';
-    case 'auth/unauthorized-domain':
-      return 'This domain is not authorized for sign-in yet. Add it under Firebase Console → Authentication → Settings → Authorized domains.';
+    case 'auth/unauthorized-domain': {
+      const host = typeof window !== 'undefined' && window.location ? window.location.hostname : 'this domain';
+      return `The domain "${host}" is not authorized for sign-in yet. Add it under Firebase Console → Authentication → Settings → Authorized domains.`;
+    }
     case 'auth/network-request-failed':
       return 'Network error while connecting. Please check your internet connection and try again.';
     case 'auth/invalid-credential':

@@ -1,5 +1,15 @@
-const express = require('express');
+const fs = require('fs');
 const path = require('path');
+
+if (typeof process.loadEnvFile === 'function' && fs.existsSync(path.join(__dirname, '.env'))) {
+  try {
+    process.loadEnvFile(path.join(__dirname, '.env'));
+  } catch {
+    // Ignore malformed optional .env file; environment variables still apply
+  }
+}
+
+const express = require('express');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
@@ -264,10 +274,12 @@ function toUserDto(user) {
 }
 
 // Health check endpoint
-app.get('/api/health', (_req, res) => {
+app.get('/api/health', async (_req, res) => {
+  const database = await repo.checkConnection();
   res.json({
     status: 'UP',
     service: 'JJKhozatech Cloud Kitchen Auth API',
+    database,
     roles: Object.values(SYSTEM_ROLES),
     timestamp: new Date().toISOString(),
   });
@@ -647,5 +659,8 @@ app.get(['/', '/signin.html'], (_req, res) => {
 });
 
 app.listen(PORT, HOST, () => {
-  console.log(`Server running at http://${HOST}:${PORT}`);
+  const dbMode = repo.isSupabaseConfigured()
+    ? 'Supabase PostgreSQL'
+    : 'in-memory fallback (set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to connect Supabase)';
+  console.log(`Server running at http://${HOST}:${PORT} [${dbMode}]`);
 });

@@ -12,7 +12,11 @@ function isValidHttpsUrl(value) {
 }
 
 const supabaseUrl = (process.env.SUPABASE_URL || '').trim();
-const supabaseServiceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+const supabaseServiceKey = (
+  process.env.SUPABASE_SERVICE_ROLE_KEY ||
+  process.env.SUPABASE_SECRET_KEY ||
+  ''
+).trim();
 const useSupabase = isValidHttpsUrl(supabaseUrl) && supabaseServiceKey.length > 20;
 
 const supabase = useSupabase
@@ -99,6 +103,43 @@ const memAuditLogs = [];
 const repository = {
   isSupabaseConfigured() {
     return Boolean(supabase);
+  },
+
+  async checkConnection() {
+    if (!supabase) {
+      return {
+        provider: 'memory',
+        configured: false,
+        connected: false,
+        schemaReady: false,
+      };
+    }
+    try {
+      const { error } = await supabase
+        .from('roles')
+        .select('id', { count: 'exact', head: true });
+      if (error) {
+        return {
+          provider: 'supabase',
+          configured: true,
+          connected: false,
+          schemaReady: false,
+        };
+      }
+      return {
+        provider: 'supabase',
+        configured: true,
+        connected: true,
+        schemaReady: true,
+      };
+    } catch {
+      return {
+        provider: 'supabase',
+        configured: true,
+        connected: false,
+        schemaReady: false,
+      };
+    }
   },
 
   async findUserByEmail(email) {
