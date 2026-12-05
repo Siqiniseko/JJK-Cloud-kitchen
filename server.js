@@ -1,0 +1,615 @@
+const express = require('express');
+const path = require('path');
+const crypto = require('crypto');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+const repo = require('./src/db/repository');
+
+const app = express();
+const PORT = Number(process.env.PORT) || 3000;
+const HOST = '0.0.0.0';
+
+app.set('trust proxy', 1);
+app.disable('x-powered-by');
+app.use(express.json({ limit: '16kb' }));
+
+// JWT signing key from environment or ephemeral in-memory secret
+const JWT_SECRET =
+  process.env.JWT_SECRET && process.env.JWT_SECRET.trim().length >= 32
+    ? process.env.JWT_SECRET.trim()
+    : crypto.randomBytes(32).toString('hex');
+const JWT_DEFAULT_SECONDS = 60 * 60 * 24; // 24 hours
+const JWT_REMEMBER_SECONDS = 60 * 60 * 24 * 7; // 7 days
+const SESSION_COOKIE_NAME = 'jjk_session';
+const RESET_CODE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const RESET_MAX_ATTEMPTS = 5;
+
+const SYSTEM_ROLES = Object.freeze({
+  ADMIN: 'ADMIN',
+  CENTRAL_OPERATIONS_MANAGER: 'CENTRAL_OPERATIONS_MANAGER',
+  KITCHEN_MANAGER: 'KITCHEN_MANAGER',
+  KITCHEN_STAFF: 'KITCHEN_STAFF',
+  CUSTOMER: 'CUSTOMER',
+  FULFILMENT_OPERATOR: 'FULFILMENT_OPERATOR',
+  VIEWER_AUDITOR: 'VIEWER_AUDITOR',
+});
+
+const ROLE_DASHBOARD_ROUTES = Object.freeze({
+  ADMIN: '/dashboard/admin',
+  CENTRAL_OPERATIONS_MANAGER: '/dashboard/operations',
+  KITCHEN_MANAGER: '/dashboard/kitchen-manager',
+  KITCHEN_STAFF: '/dashboard/kitchen-staff',
+  CUSTOMER: '/dashboard/customer',
+  FULFILMENT_OPERATOR: '/dashboard/fulfilment',
+  VIEWER_AUDITOR: '/dashboard/auditor',
+});
+
+const revokedTokens = new Map(); // jti -> expiryMs
+const rateBuckets = new Map(); // ip -> { count, resetAt }
+
+const EMAIL_PATTERN =
+  /^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/;
+const PHONE_CHARS_PATTERN = /^[+]?[\d\s\-()]{7,25}$/;
+
+const BLOCKED_FILES = new Set([
+  '/server.js',
+  '/package.json',
+  '/package-lock.json',
+  '/metadata.json',
+  '/firebase-applet-config.json',
+  '/firebase-blueprint.json',
+  '/firestore.rules',
+  '/firestore.rules.test.ts',
+  '/security_spec.md',
+  '/eslint.config.mjs',
+  '/.env.example',
+]);
+
+function hashResetCode(email, code) {
+  return crypto
+    .createHmac('sha256', JWT_SECRET)
+    .update(`${email}:${code}`)
+    .digest('hex');
+}
+
+function isValidPhoneNumber(phone) {
+  if (!PHONE_CHARS_PATTERN.test(phone)) return false;
+  const digitsOnly = phone.replace(/\D/g, '');
+  return digitsOnly.length >= 9 && digitsOnly.length <= 15;
+}
+
+function checkRateLimit(req, res, next) {
+  const now = Date.now();
+  const key = req.ip || 'unknown';
+  const entry = rateBuckets.get(key);
+  if (!entry || now > entry.resetAt) {
+    rateBuckets.set(key, { count: 1, resetAt: now + 60_000 });
+    return next();
+  }
+  entry.count += 1;
+  if (entry.count > 40) {
+    return res.status(429).json({
+      error: 'Too many authentication attempts. Please wait a minute and try again.',
+    });
+  }
+  return next();
+}
+
+function parseCookies(cookieHeader) {
+  const result = {};
+  if (!cookieHeader || typeof cookieHeader !== 'string') return result;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) {
+      try {
+        result[key] = decodeURIComponent(val);
+      } catch {
+        result[key] = val;
+      }
+    }
+  }
+  return result;
+}
+
+function verifyCsrfForMutation(req, res, next) {
+  const requestedWith = req.get('x-requested-with');
+  if (requestedWith && requestedWith.trim().length > 0) {
+    return next();
+  }
+  const origin = req.get('origin');
+  const expectedHost = req.get('x-forwarded-host') || req.get('host');
+  if (origin && expectedHost) {
+    try {
+      const originHost = new URL(origin).host;
+      if (originHost === expectedHost) {
+        return next();
+      }
+    } catch {
+      // Invalid Origin header
+    }
+    return res.status(403).json({ error: 'Cross-site request blocked.' });
+  }
+  const authHeader = req.get('authorization') || '';
+  if (authHeader.startsWith('Bearer ') || !req.get('cookie')) {
+    return next();
+  }
+  return res.status(403).json({ error: 'Missing required request verification header.' });
+}
+
+function setSessionCookie(res, token, maxAgeSeconds) {
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=None; Partitioned; Path=/; Max-Age=${maxAgeSeconds}`
+  );
+}
+
+function clearSessionCookie(res) {
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=; HttpOnly; Secure; SameSite=None; Partitioned; Path=/; Max-Age=0`
+  );
+}
+
+function pruneRevokedTokens() {
+  const now = Date.now();
+  for (const [jti, expMs] of revokedTokens.entries()) {
+    if (expMs <= now) revokedTokens.delete(jti);
+  }
+}
+
+function issueToken(user, expiresInSeconds) {
+  const jti = crypto.randomUUID();
+  return jwt.sign(
+    {
+      sub: user.id,
+      email: user.email,
+      role: user.role,
+      ver: user.tokenVersion,
+      jti,
+    },
+    JWT_SECRET,
+    {
+      algorithm: 'HS256',
+      expiresIn: expiresInSeconds,
+      issuer: 'jjkhozatech-cloud-kitchen',
+    }
+  );
+}
+
+function extractToken(req) {
+  const authHeader = req.get('authorization');
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const bearer = authHeader.slice(7).trim();
+    if (bearer) return bearer;
+  }
+  const cookies = parseCookies(req.get('cookie'));
+  return cookies[SESSION_COOKIE_NAME] || null;
+}
+
+async function authenticateRequest(req) {
+  const token = extractToken(req);
+  if (!token) return null;
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET, {
+      algorithms: ['HS256'],
+      issuer: 'jjkhozatech-cloud-kitchen',
+    });
+    if (!decoded || typeof decoded !== 'object' || !decoded.sub || !decoded.jti) {
+      return null;
+    }
+    if (revokedTokens.has(decoded.jti)) {
+      return null;
+    }
+    const user = await repo.findUserById(decoded.sub);
+    if (!user || !user.active || decoded.ver !== user.tokenVersion) {
+      return null;
+    }
+    return { user, decoded };
+  } catch {
+    return null;
+  }
+}
+
+async function requireAuth(req, res, next) {
+  try {
+    const session = await authenticateRequest(req);
+    if (!session) {
+      return res.status(401).json({ error: 'Authentication required.' });
+    }
+    req.authSession = session;
+    return next();
+  } catch (err) {
+    console.error('Auth verification error:', err instanceof Error ? err.message : 'Unknown error');
+    return res.status(500).json({ error: 'Unable to verify your session right now.' });
+  }
+}
+
+function requireRole(...allowedRoles) {
+  return async (req, res, next) => {
+    try {
+      const session = await authenticateRequest(req);
+      if (!session) {
+        return res.status(401).json({ error: 'Authentication required.' });
+      }
+      if (!allowedRoles.includes(session.user.role)) {
+        return res.status(403).json({
+          error: 'Access denied. You do not have permission to access this resource.',
+        });
+      }
+      req.authSession = session;
+      return next();
+    } catch (err) {
+      console.error('Role check error:', err instanceof Error ? err.message : 'Unknown error');
+      return res.status(500).json({ error: 'Unable to verify permissions right now.' });
+    }
+  };
+}
+
+function toUserDto(user) {
+  return {
+    id: user.id,
+    fullName: user.fullName,
+    email: user.email,
+    phoneNumber: user.phoneNumber,
+    role: user.role,
+    dashboardRoute: ROLE_DASHBOARD_ROUTES[user.role] || ROLE_DASHBOARD_ROUTES.CUSTOMER,
+    active: user.active,
+    createdAt: user.createdAt,
+  };
+}
+
+// Health check endpoint
+app.get('/api/health', (_req, res) => {
+  res.json({
+    status: 'UP',
+    service: 'JJKhozatech Cloud Kitchen Auth API',
+    roles: Object.values(SYSTEM_ROLES),
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// POST /api/auth/register — Public customer self-registration (BCrypt + Supabase PostgreSQL)
+app.post('/api/auth/register', checkRateLimit, verifyCsrfForMutation, async (req, res) => {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const fullName = typeof body.fullName === 'string' ? body.fullName.trim() : '';
+    const emailRaw = typeof body.email === 'string' ? body.email.trim() : '';
+    const email = emailRaw.toLowerCase();
+    const phoneNumber = typeof body.phoneNumber === 'string' ? body.phoneNumber.trim() : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+    const confirmPassword = typeof body.confirmPassword === 'string' ? body.confirmPassword : '';
+    const termsAccepted = body.termsAccepted === true;
+
+    const fieldErrors = {};
+    if (fullName.length < 2) {
+      fieldErrors.fullName = 'Enter your full name.';
+    } else if (fullName.length > 80) {
+      fieldErrors.fullName = 'Name is too long.';
+    }
+
+    if (!EMAIL_PATTERN.test(email) || email.length > 254) {
+      fieldErrors.email = 'Enter a valid email address.';
+    }
+
+    if (!phoneNumber) {
+      fieldErrors.phoneNumber = 'Enter your phone number.';
+    } else if (!isValidPhoneNumber(phoneNumber)) {
+      fieldErrors.phoneNumber = 'Enter a valid phone number (9 to 15 digits).';
+    }
+
+    if (password.length < 8) {
+      fieldErrors.password = 'Use at least 8 characters.';
+    } else if (password.length > 128) {
+      fieldErrors.password = 'Password must be 128 characters or fewer.';
+    } else if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) {
+      fieldErrors.password = 'Include at least one letter and one number.';
+    }
+
+    if (confirmPassword.length < 1) {
+      fieldErrors.confirmPassword = 'Please confirm your password.';
+    } else if (confirmPassword !== password) {
+      fieldErrors.confirmPassword = 'Those passwords do not match.';
+    }
+
+    if (!termsAccepted) {
+      fieldErrors.terms = 'Please accept the terms to continue.';
+    }
+
+    if (Object.keys(fieldErrors).length > 0) {
+      return res.status(400).json({
+        error: 'Please check the highlighted fields and try again.',
+        fieldErrors,
+      });
+    }
+
+    const existing = await repo.findUserByEmail(email);
+    if (existing) {
+      return res.status(409).json({
+        error: 'An account with this email address already exists. Try logging in instead.',
+        fieldErrors: {
+          email: 'This email address is already registered.',
+        },
+      });
+    }
+
+    const passwordHash = await bcrypt.hash(password, 12);
+    const user = await repo.createCustomerUser({
+      fullName,
+      email,
+      phoneNumber,
+      passwordHash,
+    });
+
+    await repo.recordAudit(user.id, 'CUSTOMER_REGISTER', user.id, 'Customer account registered via email');
+
+    return res.status(201).json({
+      message: 'Account created successfully! Sign in with your email and password.',
+      user: toUserDto(user),
+    });
+  } catch (err) {
+    if (err && err.code === 'DUPLICATE_EMAIL') {
+      return res.status(409).json({
+        error: 'An account with this email address already exists. Try logging in instead.',
+        fieldErrors: {
+          email: 'This email address is already registered.',
+        },
+      });
+    }
+    console.error('Register error:', err instanceof Error ? err.message : 'Unknown error');
+    return res.status(500).json({
+      error: 'Unable to create your account right now. Please try again.',
+    });
+  }
+});
+
+// POST /api/auth/login — Customer login (BCrypt verification + JWT + Remember me)
+app.post('/api/auth/login', checkRateLimit, verifyCsrfForMutation, async (req, res) => {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const password = typeof body.password === 'string' ? body.password : '';
+    const rememberMe = body.rememberMe === true;
+
+    const fieldErrors = {};
+    if (!EMAIL_PATTERN.test(email) || email.length > 254) {
+      fieldErrors.email = 'Enter a valid email address.';
+    }
+    if (password.length < 1 || password.length > 128) {
+      fieldErrors.password = 'Enter your password.';
+    }
+
+    if (Object.keys(fieldErrors).length > 0) {
+      return res.status(400).json({
+        error: 'Please check your email and password.',
+        fieldErrors,
+      });
+    }
+
+    const user = await repo.findUserByEmail(email);
+    const validPassword = user ? await bcrypt.compare(password, user.passwordHash) : false;
+
+    if (!user || !validPassword) {
+      await repo.recordAudit('anonymous', 'LOGIN_FAILED', email, 'Invalid credentials');
+      return res.status(401).json({
+        error: 'Invalid email address or password.',
+      });
+    }
+
+    if (!user.active) {
+      await repo.recordAudit(user.id, 'LOGIN_BLOCKED', user.id, 'Account inactive or suspended');
+      return res.status(403).json({
+        error: 'This account is currently inactive or suspended. Please contact support.',
+      });
+    }
+
+    const ttlSeconds = rememberMe ? JWT_REMEMBER_SECONDS : JWT_DEFAULT_SECONDS;
+    await repo.recordAudit(user.id, 'LOGIN_SUCCESS', user.id, 'User signed in via email');
+    const token = issueToken(user, ttlSeconds);
+    setSessionCookie(res, token, ttlSeconds);
+
+    return res.status(200).json({
+      message: 'Signed in successfully.',
+      tokenType: 'Bearer',
+      expiresIn: ttlSeconds,
+      accessToken: token,
+      user: toUserDto(user),
+    });
+  } catch (err) {
+    console.error('Login error:', err instanceof Error ? err.message : 'Unknown error');
+    return res.status(500).json({
+      error: 'Unable to sign in right now. Please try again.',
+    });
+  }
+});
+
+// POST /api/auth/forgot-password — Generate a short-lived 6-digit recovery code
+app.post('/api/auth/forgot-password', checkRateLimit, verifyCsrfForMutation, async (req, res) => {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+
+    if (!EMAIL_PATTERN.test(email) || email.length > 254) {
+      return res.status(400).json({
+        error: 'Enter a valid email address to reset your password.',
+        fieldErrors: { resetEmail: 'Enter a valid email address.' },
+      });
+    }
+
+    const user = await repo.findUserByEmail(email);
+    if (!user) {
+      return res.status(404).json({
+        error: 'No email/password account was found for that address. Create an account first or sign in with Google/Apple.',
+        fieldErrors: { resetEmail: 'No registered email account found for this address.' },
+      });
+    }
+
+    const code = String(crypto.randomInt(100000, 1000000));
+    await repo.saveResetCode(email, hashResetCode(email, code), Date.now() + RESET_CODE_TTL_MS);
+    await repo.recordAudit(user.id, 'PASSWORD_RESET_REQUESTED', user.id, 'Recovery code generated');
+
+    return res.status(200).json({
+      message: `Reset code generated (valid for 10 minutes). Preview code: ${code}`,
+      previewCode: code,
+    });
+  } catch (err) {
+    console.error('Forgot password error:', err instanceof Error ? err.message : 'Unknown error');
+    return res.status(500).json({
+      error: 'Unable to process password recovery right now. Please try again.',
+    });
+  }
+});
+
+// POST /api/auth/reset-password — Verify 6-digit code, update BCrypt hash, and invalidate old tokens
+app.post('/api/auth/reset-password', checkRateLimit, verifyCsrfForMutation, async (req, res) => {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const code = typeof body.code === 'string' ? body.code.trim() : '';
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+    const confirmPassword = typeof body.confirmPassword === 'string' ? body.confirmPassword : '';
+
+    const fieldErrors = {};
+    if (!EMAIL_PATTERN.test(email) || email.length > 254) {
+      fieldErrors.resetEmail = 'Enter a valid email address.';
+    }
+    if (!/^\d{6}$/.test(code)) {
+      fieldErrors.resetCode = 'Enter the 6-digit recovery code.';
+    }
+    if (newPassword.length < 8) {
+      fieldErrors.resetNewPassword = 'Use at least 8 characters.';
+    } else if (newPassword.length > 128) {
+      fieldErrors.resetNewPassword = 'Password must be 128 characters or fewer.';
+    } else if (!/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
+      fieldErrors.resetNewPassword = 'Include at least one letter and one number.';
+    }
+    if (confirmPassword.length < 1) {
+      fieldErrors.resetConfirmPassword = 'Please confirm your new password.';
+    } else if (confirmPassword !== newPassword) {
+      fieldErrors.resetConfirmPassword = 'Those passwords do not match.';
+    }
+
+    if (Object.keys(fieldErrors).length > 0) {
+      return res.status(400).json({
+        error: 'Please check the highlighted fields.',
+        fieldErrors,
+      });
+    }
+
+    const user = await repo.findUserByEmail(email);
+    const pending = await repo.getResetCode(email);
+    if (!user || !pending) {
+      return res.status(400).json({
+        error: 'No active reset request found. Please request a new code.',
+      });
+    }
+
+    if (Date.now() > pending.expiresAt) {
+      await repo.deleteResetCode(email);
+      return res.status(400).json({
+        error: 'This recovery code has expired. Please request a new one.',
+      });
+    }
+
+    if (pending.attempts >= RESET_MAX_ATTEMPTS) {
+      await repo.deleteResetCode(email);
+      return res.status(429).json({
+        error: 'Too many invalid code attempts. Please request a new recovery code.',
+      });
+    }
+
+    const expectedBuf = Buffer.from(pending.codeHash, 'hex');
+    const providedBuf = Buffer.from(hashResetCode(email, code), 'hex');
+    const matches =
+      expectedBuf.length === providedBuf.length && crypto.timingSafeEqual(expectedBuf, providedBuf);
+
+    if (!matches) {
+      await repo.incrementResetAttempts(email, pending.attempts);
+      return res.status(400).json({
+        error: 'That recovery code is incorrect. Please try again.',
+        fieldErrors: { resetCode: 'Invalid recovery code.' },
+      });
+    }
+
+    const newHash = await bcrypt.hash(newPassword, 12);
+    await repo.updateUserPasswordAndBumpVersion(user.id, newHash, user.tokenVersion + 1);
+    await repo.deleteResetCode(email);
+    clearSessionCookie(res);
+    await repo.recordAudit(user.id, 'PASSWORD_RESET_COMPLETED', user.id, 'Password updated and prior sessions invalidated');
+
+    return res.status(200).json({
+      message: 'Your password has been updated. You can now log in with your new password.',
+    });
+  } catch (err) {
+    console.error('Reset password error:', err instanceof Error ? err.message : 'Unknown error');
+    return res.status(500).json({
+      error: 'Unable to reset your password right now. Please try again.',
+    });
+  }
+});
+
+// GET /api/auth/me — Protected endpoint returning authenticated user profile & role route
+app.get('/api/auth/me', requireAuth, (req, res) => {
+  return res.status(200).json({
+    user: toUserDto(req.authSession.user),
+  });
+});
+
+// GET /api/admin/overview — Role-protected Admin endpoint
+app.get('/api/admin/overview', requireRole(SYSTEM_ROLES.ADMIN), async (_req, res) => {
+  try {
+    const overview = await repo.getAdminOverview();
+    return res.status(200).json(overview);
+  } catch (err) {
+    console.error('Admin overview error:', err instanceof Error ? err.message : 'Unknown error');
+    return res.status(500).json({ error: 'Unable to load admin overview right now.' });
+  }
+});
+
+// POST /api/auth/logout — Revoke JWT and clear session cookie
+app.post('/api/auth/logout', verifyCsrfForMutation, async (req, res) => {
+  try {
+    const session = await authenticateRequest(req);
+    if (session && session.decoded && session.decoded.jti) {
+      pruneRevokedTokens();
+      const expMs = session.decoded.exp ? session.decoded.exp * 1000 : Date.now() + JWT_DEFAULT_SECONDS * 1000;
+      revokedTokens.set(session.decoded.jti, expMs);
+      await repo.recordAudit(session.user.id, 'LOGOUT', session.user.id, 'Customer signed out');
+    }
+  } catch {
+    // Always clear cookie even if lookup fails
+  }
+  clearSessionCookie(res);
+  return res.status(200).json({ message: 'Signed out successfully.' });
+});
+
+// Block access to server, config, rules, migrations, and source files
+app.use((req, res, next) => {
+  if (
+    BLOCKED_FILES.has(req.path) ||
+    req.path.startsWith('/node_modules') ||
+    req.path.startsWith('/src/') ||
+    req.path === '/src' ||
+    req.path.startsWith('/supabase/') ||
+    req.path === '/supabase'
+  ) {
+    return res.status(404).send('Not found');
+  }
+  next();
+});
+
+app.get('/auth.bundle.js', (_req, res) => {
+  res.sendFile(path.join(__dirname, 'dist', 'auth.bundle.js'));
+});
+
+app.use(express.static(__dirname, { dotfiles: 'ignore' }));
+
+app.get(['/', '/signin.html'], (_req, res) => {
+  res.sendFile(path.join(__dirname, 'index.html'));
+});
+
+app.listen(PORT, HOST, () => {
+  console.log(`Server running at http://${HOST}:${PORT}`);
+});

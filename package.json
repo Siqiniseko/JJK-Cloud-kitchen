@@ -1,0 +1,23 @@
+{
+  "name": "jjkhozatech-cloud-kitchen",
+  "version": "1.0.0",
+  "private": true,
+  "description": "JJKhozatech Cloud Kitchen static web application",
+  "main": "server.js",
+  "scripts": {
+    "dev": "npm run build && node server.js",
+    "start": "node server.js",
+    "build": "esbuild src/auth.js --bundle --format=iife --outfile=dist/auth.bundle.js --minify && node --check server.js && node --check src/db/repository.js && node --check script.js",
+    "lint": "eslint firestore.rules && node --check server.js && node --check src/db/repository.js && node --check script.js"
+  },
+  "dependencies": {
+    "@firebase/eslint-plugin-security-rules": "^0.0.2",
+    "@supabase/supabase-js": "^2.120.0",
+    "bcryptjs": "^3.0.3",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.16.0",
+    "express": "^4.21.2",
+    "firebase": "^13.4.0",
+    "jsonwebtoken": "^9.0.3"
+  }
+}

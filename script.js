@@ -1,0 +1,807 @@
+// JJKhozatech Cloud Kitchen — auth UI, validation, password recovery, policy modal, and Fetch API integration.
+(function () {
+  var notice = document.querySelector('.auth-notice');
+  var noticeText = notice && notice.querySelector('.notice-text');
+  var noticeSuccessIcon = notice && notice.querySelector('.notice-icon-success');
+  var noticeErrorIcon = notice && notice.querySelector('.notice-icon-error');
+
+  function showNotice(message, variant) {
+    if (!notice || !noticeText) return;
+    var isError = variant === 'error';
+    noticeText.textContent = message;
+    notice.classList.toggle('is-error', isError);
+    if (noticeSuccessIcon) noticeSuccessIcon.hidden = isError;
+    if (noticeErrorIcon) noticeErrorIcon.hidden = !isError;
+    notice.hidden = false;
+  }
+
+  function hideNotice() {
+    if (!notice) return;
+    notice.hidden = true;
+    notice.classList.remove('is-error');
+    if (noticeSuccessIcon) noticeSuccessIcon.hidden = false;
+    if (noticeErrorIcon) noticeErrorIcon.hidden = true;
+  }
+
+  if (notice) {
+    var dismissBtn = notice.querySelector('button');
+    if (dismissBtn) dismissBtn.addEventListener('click', hideNotice);
+  }
+
+  document.querySelectorAll('[data-notice]').forEach(function (el) {
+    el.addEventListener('click', function (event) {
+      event.preventDefault();
+      showNotice(el.getAttribute('data-notice'), 'success');
+    });
+  });
+
+  document.querySelectorAll('[data-toggle-password]').forEach(function (button) {
+    var input = document.getElementById(button.getAttribute('data-toggle-password'));
+    if (!input) return;
+    button.addEventListener('click', function () {
+      var visible = input.type === 'password';
+      input.type = visible ? 'text' : 'password';
+      button.setAttribute('aria-pressed', String(visible));
+      button.setAttribute('aria-label', visible ? 'Hide password' : 'Show password');
+      button.querySelector('.icon-show').hidden = visible;
+      button.querySelector('.icon-hide').hidden = !visible;
+    });
+  });
+
+  // Terms of Service & Privacy Notice modal (signup.html)
+  var policyModal = document.querySelector('[data-policy-modal]');
+  if (policyModal) {
+    var policyTitle = policyModal.querySelector('[data-policy-title]');
+    var policyBody = policyModal.querySelector('[data-policy-body]');
+    var policyCopy = {
+      terms: {
+        title: 'Terms of Service',
+        paragraphs: [
+          'JJKhozatech Cloud Kitchen connects customers with approved local partner kitchens through one ordering platform.',
+          'Customer accounts are intended for personal ordering only. You are responsible for keeping your password private and ensuring your account details stay accurate.',
+          'Orders are prepared by approved, active partner kitchens and tracked from confirmation through quality checks and collection or delivery.',
+        ],
+      },
+      privacy: {
+        title: 'Privacy Notice',
+        paragraphs: [
+          'We collect only the details needed to manage your customer account and deliver your orders: your name, email address, and order history.',
+          'Your password is encrypted on the server using BCrypt and is never stored in plain text or shared with partner kitchens.',
+          'You may sign out at any time, and your personal information is never sold to third parties.',
+        ],
+      },
+    };
+
+    function openPolicy(kind) {
+      var content = policyCopy[kind] || policyCopy.terms;
+      policyTitle.textContent = content.title;
+      policyBody.replaceChildren();
+      content.paragraphs.forEach(function (text) {
+        var p = document.createElement('p');
+        p.textContent = text;
+        policyBody.appendChild(p);
+      });
+      policyModal.hidden = false;
+    }
+
+    function closePolicy() {
+      policyModal.hidden = true;
+    }
+
+    document.querySelectorAll('[data-open-policy]').forEach(function (link) {
+      link.addEventListener('click', function (event) {
+        event.preventDefault();
+        openPolicy(link.getAttribute('data-open-policy'));
+      });
+    });
+
+    policyModal.querySelectorAll('[data-close-policy]').forEach(function (el) {
+      el.addEventListener('click', closePolicy);
+    });
+
+    var acceptBtn = policyModal.querySelector('[data-accept-policy]');
+    if (acceptBtn) {
+      acceptBtn.addEventListener('click', function () {
+        var termsBox = document.getElementById('terms');
+        if (termsBox) {
+          termsBox.checked = true;
+          termsBox.dispatchEvent(new Event('change'));
+        }
+        closePolicy();
+      });
+    }
+
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && !policyModal.hidden) {
+        closePolicy();
+      }
+    });
+  }
+
+  // Password strength meter (signup.html)
+  var strengthWrap = document.querySelector('[data-password-strength]');
+  var signupPasswordInput = document.querySelector('form[data-form="signup"] #password');
+  var signupConfirmInput = document.querySelector('form[data-form="signup"] #confirmPassword');
+
+  function evaluatePasswordStrength(value) {
+    if (!value) return { level: 0, label: '' };
+    var score = 0;
+    if (value.length >= 8) score += 1;
+    if (value.length >= 12) score += 1;
+    if (/[A-Z]/.test(value) && /[a-z]/.test(value)) score += 1;
+    if (/\d/.test(value) || /[^A-Za-z0-9]/.test(value)) score += 1;
+    var level = Math.max(1, Math.min(4, score));
+    var labels = ['', 'Weak', 'Fair', 'Good', 'Strong'];
+    return { level: level, label: labels[level] };
+  }
+
+  if (strengthWrap && signupPasswordInput) {
+    var strengthLabel = strengthWrap.querySelector('.strength-label');
+    signupPasswordInput.addEventListener('input', function () {
+      var res = evaluatePasswordStrength(signupPasswordInput.value);
+      if (res.level === 0) {
+        strengthWrap.hidden = true;
+        strengthWrap.removeAttribute('data-level');
+      } else {
+        strengthWrap.hidden = false;
+        strengthWrap.setAttribute('data-level', String(res.level));
+        if (strengthLabel) strengthLabel.textContent = res.label;
+      }
+    });
+  }
+
+  // Shared auth UI state coordinating REST API (email/password JWT) and Firebase OAuth (Google/Apple)
+  var authState = {
+    emailUser: null,
+    oauthUser: null,
+    accessToken: null,
+    oauthSignOutHandler: null,
+    resetMode: false,
+  };
+
+  function formatMemberDate(isoString) {
+    if (!isoString) return '';
+    try {
+      var d = new Date(isoString);
+      if (Number.isNaN(d.getTime())) return '';
+      return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+    } catch {
+      return '';
+    }
+  }
+
+  function renderSignedInCard(card, user) {
+    var displayName = (user.displayName || '').trim() || (user.email ? user.email.split('@')[0] : 'Customer');
+    var email = user.email || '';
+    var roleLabel = (user.role || 'CUSTOMER').toUpperCase();
+    var providerLabel = user.providerLabel || 'Email & Password';
+    var memberSince = formatMemberDate(user.createdAt);
+    var initial = displayName.charAt(0).toUpperCase() || 'J';
+
+    card.replaceChildren();
+
+    var header = document.createElement('div');
+    header.className = 'signed-in-header';
+
+    if (user.photoURL && (user.photoURL.indexOf('https://') === 0 || user.photoURL.indexOf('http://') === 0)) {
+      var img = document.createElement('img');
+      img.className = 'signed-in-avatar';
+      img.src = user.photoURL;
+      img.alt = displayName;
+      img.referrerPolicy = 'no-referrer';
+      header.appendChild(img);
+    } else {
+      var avatarFallback = document.createElement('div');
+      avatarFallback.className = 'signed-in-avatar signed-in-avatar-fallback';
+      avatarFallback.setAttribute('aria-hidden', 'true');
+      avatarFallback.textContent = initial;
+      header.appendChild(avatarFallback);
+    }
+
+    var meta = document.createElement('div');
+    meta.className = 'signed-in-meta';
+
+    var badge = document.createElement('span');
+    badge.className = 'signed-in-badge';
+    badge.textContent = roleLabel + ' · ' + providerLabel;
+    meta.appendChild(badge);
+
+    var nameEl = document.createElement('h3');
+    nameEl.className = 'signed-in-name';
+    nameEl.textContent = displayName;
+    meta.appendChild(nameEl);
+
+    if (email) {
+      var emailEl = document.createElement('p');
+      emailEl.className = 'signed-in-email';
+      emailEl.textContent = user.phoneNumber ? email + ' · ' + user.phoneNumber : email;
+      meta.appendChild(emailEl);
+    }
+
+    if (memberSince) {
+      var sinceEl = document.createElement('p');
+      sinceEl.className = 'signed-in-since';
+      sinceEl.textContent = 'Member since ' + memberSince;
+      meta.appendChild(sinceEl);
+    }
+
+    header.appendChild(meta);
+    card.appendChild(header);
+
+    var copy = document.createElement('p');
+    copy.className = 'signed-in-copy';
+    copy.textContent =
+      'Your JJKhozatech customer account is active and authenticated. You are ready to explore approved local kitchens in your neighbourhood.';
+    card.appendChild(copy);
+
+    var signOutBtn = document.createElement('button');
+    signOutBtn.type = 'button';
+    signOutBtn.className = 'submit-button signed-out-trigger';
+    signOutBtn.setAttribute('data-testid', 'button-sign-out');
+    signOutBtn.textContent = 'Sign out';
+    signOutBtn.addEventListener('click', function () {
+      signOutBtn.disabled = true;
+      signOutBtn.textContent = 'Signing out...';
+      handleUnifiedSignOut()
+        .then(function () {
+          showNotice('You have signed out of your JJKhozatech account.', 'success');
+        })
+        .catch(function () {
+          showNotice('Could not sign out right now. Please try again.', 'error');
+          signOutBtn.disabled = false;
+          signOutBtn.textContent = 'Sign out';
+        });
+    });
+    card.appendChild(signOutBtn);
+  }
+
+  function syncAuthView() {
+    var activeUser = authState.oauthUser || authState.emailUser;
+    var modeSwitch = document.querySelector('.mode-switch');
+    var socialBlock = document.querySelector('.auth-social-block');
+    var primaryForm = document.querySelector('form[data-form="login"], form[data-form="signup"]');
+    var resetPanel = document.querySelector('[data-reset-panel]');
+    var signedInCard = document.querySelector('.signed-in-card');
+    var headingKicker = document.querySelector('.form-kicker');
+    var headingTitle = document.querySelector('.form-heading h2');
+    var headingSubtitle = document.querySelector('.form-subtitle');
+    var accountSwitch = document.querySelector('[data-testid="text-account-switch"]');
+
+    if (!signedInCard) return;
+
+    if (headingKicker && !headingKicker.dataset.defaultText) {
+      headingKicker.dataset.defaultText = headingKicker.textContent;
+    }
+    if (headingTitle && !headingTitle.dataset.defaultText) {
+      headingTitle.dataset.defaultText = headingTitle.textContent;
+    }
+    if (headingSubtitle && !headingSubtitle.dataset.defaultText) {
+      headingSubtitle.dataset.defaultText = headingSubtitle.textContent;
+    }
+
+    if (activeUser) {
+      authState.resetMode = false;
+      renderSignedInCard(signedInCard, activeUser);
+      signedInCard.hidden = false;
+      if (modeSwitch) modeSwitch.hidden = true;
+      if (socialBlock) socialBlock.hidden = true;
+      if (primaryForm) primaryForm.hidden = true;
+      if (resetPanel) resetPanel.hidden = true;
+      if (accountSwitch) accountSwitch.hidden = true;
+      if (headingKicker) headingKicker.textContent = 'YOU ARE SIGNED IN';
+      if (headingTitle) headingTitle.textContent = 'Welcome to the kitchen.';
+      if (headingSubtitle) {
+        headingSubtitle.textContent = 'Your customer profile is verified and ready to order.';
+      }
+    } else if (authState.resetMode && resetPanel) {
+      signedInCard.hidden = true;
+      if (modeSwitch) modeSwitch.hidden = true;
+      if (socialBlock) socialBlock.hidden = true;
+      if (primaryForm) primaryForm.hidden = true;
+      resetPanel.hidden = false;
+      if (accountSwitch) accountSwitch.hidden = true;
+      if (headingKicker) headingKicker.textContent = 'ACCOUNT RECOVERY';
+      if (headingTitle) headingTitle.textContent = 'Reset your password.';
+      if (headingSubtitle) {
+        headingSubtitle.textContent = 'Enter your email address to get a 6-digit recovery code and set a new password.';
+      }
+    } else {
+      signedInCard.hidden = true;
+      if (modeSwitch) modeSwitch.hidden = false;
+      if (socialBlock) socialBlock.hidden = false;
+      if (primaryForm) primaryForm.hidden = false;
+      if (resetPanel) resetPanel.hidden = true;
+      if (accountSwitch) accountSwitch.hidden = false;
+      if (headingKicker && headingKicker.dataset.defaultText) {
+        headingKicker.textContent = headingKicker.dataset.defaultText;
+      }
+      if (headingTitle && headingTitle.dataset.defaultText) {
+        headingTitle.textContent = headingTitle.dataset.defaultText;
+      }
+      if (headingSubtitle && headingSubtitle.dataset.defaultText) {
+        headingSubtitle.textContent = headingSubtitle.dataset.defaultText;
+      }
+    }
+  }
+
+  function handleUnifiedSignOut() {
+    var headers = { 'X-Requested-With': 'fetch' };
+    if (authState.accessToken) {
+      headers.Authorization = 'Bearer ' + authState.accessToken;
+    }
+
+    var tasks = [];
+    if (authState.emailUser || authState.accessToken) {
+      tasks.push(
+        fetch('/api/auth/logout', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: headers,
+        }).then(function () {
+          authState.emailUser = null;
+          authState.accessToken = null;
+        })
+      );
+    }
+
+    if (authState.oauthUser && typeof authState.oauthSignOutHandler === 'function') {
+      tasks.push(
+        Promise.resolve(authState.oauthSignOutHandler()).then(function () {
+          authState.oauthUser = null;
+        })
+      );
+    }
+
+    return Promise.all(tasks).then(function () {
+      syncAuthView();
+    });
+  }
+
+  window.JJKAuthUI = {
+    showNotice: showNotice,
+    hideNotice: hideNotice,
+    setOAuthUser: function (user) {
+      authState.oauthUser = user;
+      syncAuthView();
+    },
+    registerOAuthSignOut: function (fn) {
+      authState.oauthSignOutHandler = fn;
+    },
+  };
+
+  // Restore existing REST API session on page load
+  fetch('/api/auth/me', {
+    method: 'GET',
+    credentials: 'same-origin',
+    headers: { Accept: 'application/json' },
+  })
+    .then(function (res) {
+      if (!res.ok) return null;
+      return res.json();
+    })
+    .then(function (data) {
+      if (data && data.user) {
+        authState.emailUser = {
+          displayName: data.user.fullName,
+          email: data.user.email,
+          phoneNumber: data.user.phoneNumber || '',
+          role: data.user.role || 'CUSTOMER',
+          createdAt: data.user.createdAt,
+          providerLabel: 'Email & Password',
+        };
+        syncAuthView();
+      }
+    })
+    .catch(function () {
+      // No active email/password session
+    });
+
+  // Show one-time confirmation banner and pre-fill email after redirecting from Sign Up
+  var loginFormOnPage = document.querySelector('form[data-form="login"]');
+  if (loginFormOnPage) {
+    var registeredParam = false;
+    try {
+      var params = new URLSearchParams(window.location.search);
+      registeredParam = params.get('registered') === '1';
+      if (registeredParam && window.history && typeof window.history.replaceState === 'function') {
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+    } catch {
+      // Ignore URLSearchParams restrictions
+    }
+
+    var flashShown = false;
+    try {
+      var flashRaw = window.sessionStorage.getItem('jjk_registered_flash');
+      if (flashRaw) {
+        window.sessionStorage.removeItem('jjk_registered_flash');
+        var flash = JSON.parse(flashRaw);
+        if (flash && flash.email && loginFormOnPage.elements.email) {
+          loginFormOnPage.elements.email.value = flash.email;
+        }
+        showNotice(
+          (flash && flash.message) || 'Account created successfully! Sign in with your email and password.',
+          'success'
+        );
+        if (loginFormOnPage.elements.password) {
+          loginFormOnPage.elements.password.focus();
+        }
+        flashShown = true;
+      }
+    } catch {
+      // Ignore storage restrictions
+    }
+
+    if (!flashShown && registeredParam) {
+      showNotice('Account created successfully! Sign in with your email and password.', 'success');
+      if (loginFormOnPage.elements.email) {
+        loginFormOnPage.elements.email.focus();
+      }
+    }
+  }
+
+  var emailPattern = /^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$/;
+  var phoneCharsPattern = /^[+]?[\d\s\-()]{7,25}$/;
+
+  function validateStrongPassword(v) {
+    if (v.length < 8) return 'Use at least 8 characters.';
+    if (!/[A-Za-z]/.test(v) || !/\d/.test(v)) return 'Include at least one letter and one number.';
+    return '';
+  }
+
+  var rules = {
+    login: {
+      email: function (v) { return emailPattern.test(v.trim()) ? '' : 'Enter a valid email address.'; },
+      password: function (v) { return v.length >= 1 ? '' : 'Enter your password.'; },
+    },
+    signup: {
+      fullName: function (v) {
+        var name = v.trim();
+        if (name.length < 2) return 'Enter your full name.';
+        if (name.length > 80) return 'Name is too long.';
+        return '';
+      },
+      email: function (v) { return emailPattern.test(v.trim()) ? '' : 'Enter a valid email address.'; },
+      phoneNumber: function (v) {
+        var trimmed = v.trim();
+        if (!trimmed) return 'Enter your phone number.';
+        var digits = trimmed.replace(/\D/g, '');
+        if (!phoneCharsPattern.test(trimmed) || digits.length < 9 || digits.length > 15) {
+          return 'Enter a valid phone number (9 to 15 digits).';
+        }
+        return '';
+      },
+      password: validateStrongPassword,
+      confirmPassword: function (v, form) {
+        if (v.length < 1) return 'Please confirm your password.';
+        return v === form.elements.password.value ? '' : 'Those passwords do not match.';
+      },
+      terms: function (_, form) {
+        return form.elements.terms.checked ? '' : 'Please accept the terms to continue.';
+      },
+    },
+    forgot: {
+      resetEmail: function (v) { return emailPattern.test(v.trim()) ? '' : 'Enter a valid email address.'; },
+    },
+    reset: {
+      resetCode: function (v) { return /^\d{6}$/.test(v.trim()) ? '' : 'Enter the 6-digit recovery code.'; },
+      resetNewPassword: validateStrongPassword,
+      resetConfirmPassword: function (v, form) {
+        if (v.length < 1) return 'Please confirm your new password.';
+        return v === form.elements.resetNewPassword.value ? '' : 'Those passwords do not match.';
+      },
+    },
+  };
+
+  function setError(form, name, message) {
+    var input = form.elements[name];
+    var error = document.getElementById(name + '-error');
+    if (!input || !error) return;
+    var shell = input.closest('.input-shell');
+    if (shell) shell.classList.toggle('has-error', Boolean(message));
+    input.setAttribute('aria-invalid', String(Boolean(message)));
+    if (message) input.setAttribute('aria-describedby', name + '-error');
+    else input.removeAttribute('aria-describedby');
+    error.textContent = message;
+    error.hidden = !message;
+  }
+
+  function validate(form, name) {
+    var formType = form.getAttribute('data-form');
+    var rule = rules[formType] && rules[formType][name];
+    if (!rule) return true;
+    var message = rule(form.elements[name].value, form);
+    setError(form, name, message);
+    return !message;
+  }
+
+  function setButtonLoading(button, loadingText) {
+    if (!button) return function () {};
+    var originalNodes = Array.from(button.childNodes);
+    button.disabled = true;
+    button.textContent = loadingText;
+    return function () {
+      button.disabled = false;
+      button.replaceChildren();
+      originalNodes.forEach(function (node) {
+        button.appendChild(node);
+      });
+    };
+  }
+
+  // Inline password reset panel toggle (index.html)
+  var openResetBtn = document.querySelector('[data-open-reset]');
+  var closeResetBtn = document.querySelector('[data-close-reset]');
+  var forgotForm = document.querySelector('form[data-form="forgot"]');
+  var resetForm = document.querySelector('form[data-form="reset"]');
+  var activeResetEmail = '';
+
+  if (openResetBtn && forgotForm && resetForm) {
+    openResetBtn.addEventListener('click', function () {
+      hideNotice();
+      var loginEmailInput = document.getElementById('email');
+      var resetEmailInput = document.getElementById('resetEmail');
+      if (loginEmailInput && resetEmailInput && loginEmailInput.value.trim()) {
+        resetEmailInput.value = loginEmailInput.value.trim();
+      }
+      forgotForm.hidden = false;
+      resetForm.hidden = true;
+      authState.resetMode = true;
+      syncAuthView();
+      if (resetEmailInput) resetEmailInput.focus();
+    });
+  }
+
+  if (closeResetBtn && forgotForm && resetForm) {
+    closeResetBtn.addEventListener('click', function () {
+      hideNotice();
+      authState.resetMode = false;
+      forgotForm.hidden = false;
+      resetForm.hidden = true;
+      syncAuthView();
+    });
+  }
+
+  document.querySelectorAll('form[data-form]').forEach(function (form) {
+    var formType = form.getAttribute('data-form');
+    var formRules = rules[formType];
+    if (!formRules) return;
+    var touched = {};
+
+    Object.keys(formRules).forEach(function (name) {
+      var input = form.elements[name];
+      if (!input) return;
+      var eventName = input.type === 'checkbox' ? 'change' : 'blur';
+      input.addEventListener(eventName, function () {
+        if (input.type === 'checkbox' && notice && notice.classList.contains('is-error')) {
+          hideNotice();
+        }
+        touched[name] = true;
+        validate(form, name);
+      });
+      input.addEventListener('input', function () {
+        if (formType === 'reset' && name === 'resetCode') {
+          var digitsOnly = input.value.replace(/\D/g, '').slice(0, 6);
+          if (input.value !== digitsOnly) input.value = digitsOnly;
+        }
+        if (notice && notice.classList.contains('is-error')) hideNotice();
+        if (touched[name]) validate(form, name);
+        if (formType === 'signup' && name === 'password' && signupConfirmInput && signupConfirmInput.value) {
+          validate(form, 'confirmPassword');
+        }
+        if (
+          formType === 'reset' &&
+          name === 'resetNewPassword' &&
+          form.elements.resetConfirmPassword &&
+          form.elements.resetConfirmPassword.value
+        ) {
+          validate(form, 'resetConfirmPassword');
+        }
+      });
+    });
+
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      hideNotice();
+      var firstInvalid = null;
+      Object.keys(formRules).forEach(function (name) {
+        touched[name] = true;
+        if (!validate(form, name) && !firstInvalid) {
+          firstInvalid = form.elements[name];
+        }
+      });
+      if (firstInvalid) {
+        firstInvalid.focus();
+        return;
+      }
+
+      var submitBtn = form.querySelector('button[type="submit"]');
+
+      if (formType === 'forgot') {
+        var restoreForgot = setButtonLoading(submitBtn, 'Sending code...');
+        var targetEmail = form.elements.resetEmail.value.trim();
+        fetch('/api/auth/forgot-password', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            'X-Requested-With': 'fetch',
+          },
+          body: JSON.stringify({ email: targetEmail }),
+        })
+          .then(function (res) {
+            return res.json().then(function (data) {
+              return { ok: res.ok, data: data };
+            });
+          })
+          .then(function (result) {
+            if (!result.ok) {
+              if (result.data && result.data.fieldErrors && result.data.fieldErrors.resetEmail) {
+                setError(form, 'resetEmail', result.data.fieldErrors.resetEmail);
+              }
+              showNotice((result.data && result.data.error) || 'Could not send recovery code.', 'error');
+              return;
+            }
+            activeResetEmail = targetEmail;
+            forgotForm.hidden = true;
+            resetForm.hidden = false;
+            showNotice(result.data.message, 'success');
+            var codeInput = document.getElementById('resetCode');
+            if (codeInput) codeInput.focus();
+          })
+          .catch(function () {
+            showNotice('Unable to reach the authentication server. Please try again.', 'error');
+          })
+          .finally(restoreForgot);
+        return;
+      }
+
+      if (formType === 'reset') {
+        var restoreReset = setButtonLoading(submitBtn, 'Updating password...');
+        fetch('/api/auth/reset-password', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            'X-Requested-With': 'fetch',
+          },
+          body: JSON.stringify({
+            email: activeResetEmail,
+            code: form.elements.resetCode.value.trim(),
+            newPassword: form.elements.resetNewPassword.value,
+            confirmPassword: form.elements.resetConfirmPassword.value,
+          }),
+        })
+          .then(function (res) {
+            return res.json().then(function (data) {
+              return { ok: res.ok, data: data };
+            });
+          })
+          .then(function (result) {
+            if (!result.ok) {
+              if (result.data && result.data.fieldErrors) {
+                Object.keys(result.data.fieldErrors).forEach(function (field) {
+                  setError(form, field, result.data.fieldErrors[field]);
+                });
+              }
+              showNotice((result.data && result.data.error) || 'Could not reset password.', 'error');
+              return;
+            }
+            resetForm.reset();
+            authState.resetMode = false;
+            forgotForm.hidden = false;
+            resetForm.hidden = true;
+            syncAuthView();
+            var loginEmailInput = document.getElementById('email');
+            if (loginEmailInput && activeResetEmail) {
+              loginEmailInput.value = activeResetEmail;
+            }
+            showNotice(result.data.message, 'success');
+            var loginPasswordInput = document.getElementById('password');
+            if (loginPasswordInput) loginPasswordInput.focus();
+          })
+          .catch(function () {
+            showNotice('Unable to reach the authentication server. Please try again.', 'error');
+          })
+          .finally(restoreReset);
+        return;
+      }
+
+      var restoreSubmit = setButtonLoading(
+        submitBtn,
+        formType === 'signup' ? 'Creating account...' : 'Logging in...'
+      );
+
+      var endpoint = formType === 'signup' ? '/api/auth/register' : '/api/auth/login';
+      var payload =
+        formType === 'signup'
+          ? {
+              fullName: form.elements.fullName.value.trim(),
+              email: form.elements.email.value.trim(),
+              phoneNumber: form.elements.phoneNumber.value.trim(),
+              password: form.elements.password.value,
+              confirmPassword: form.elements.confirmPassword.value,
+              termsAccepted: Boolean(form.elements.terms.checked),
+            }
+          : {
+              email: form.elements.email.value.trim(),
+              password: form.elements.password.value,
+              rememberMe: Boolean(form.elements.rememberMe && form.elements.rememberMe.checked),
+            };
+
+      fetch(endpoint, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'X-Requested-With': 'fetch',
+        },
+        body: JSON.stringify(payload),
+      })
+        .then(function (res) {
+          return res.json().then(function (data) {
+            return { ok: res.ok, data: data };
+          });
+        })
+        .then(function (result) {
+          if (!result.ok) {
+            if (result.data && result.data.fieldErrors) {
+              Object.keys(result.data.fieldErrors).forEach(function (field) {
+                setError(form, field, result.data.fieldErrors[field]);
+              });
+            }
+            showNotice(
+              (result.data && result.data.error) ||
+                'Unable to complete your request. Please try again.',
+              'error'
+            );
+            return;
+          }
+
+          var user = result.data.user;
+          if (formType === 'signup') {
+            form.reset();
+            if (strengthWrap) strengthWrap.hidden = true;
+            try {
+              window.sessionStorage.setItem(
+                'jjk_registered_flash',
+                JSON.stringify({
+                  email: user.email,
+                  message:
+                    result.data.message ||
+                    'Account created successfully! Sign in with your email and password.',
+                })
+              );
+            } catch {
+              // Ignore storage restrictions
+            }
+            showNotice('Account created! Redirecting you to the sign-in page...', 'success');
+            window.setTimeout(function () {
+              window.location.href = 'index.html?registered=1';
+            }, 700);
+            return;
+          }
+
+          authState.accessToken = result.data.accessToken || null;
+          authState.emailUser = {
+            displayName: user.fullName,
+            email: user.email,
+            phoneNumber: user.phoneNumber || '',
+            role: user.role || 'CUSTOMER',
+            createdAt: user.createdAt,
+            providerLabel: 'Email & Password',
+          };
+          form.reset();
+          syncAuthView();
+          showNotice('Welcome back, ' + user.fullName + '.', 'success');
+        })
+        .catch(function () {
+          showNotice('Unable to reach the authentication server. Please try again.', 'error');
+        })
+        .finally(restoreSubmit);
+    });
+  });
+})();
