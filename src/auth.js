@@ -176,14 +176,22 @@ async function syncUserProfile(user, providerId, partnerDraft) {
   }
 }
 
+let isAuthPopupInFlight = false;
+
+function isPopupCancellationError(error) {
+  const code = error && typeof error === 'object' ? error.code : '';
+  return code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request';
+}
+
 function getFriendlyAuthError(error, providerKey) {
   const code = error && typeof error === 'object' ? error.code : '';
   const providerName = providerKey === 'apple' ? 'Apple' : 'Google';
 
   switch (code) {
     case 'auth/popup-closed-by-user':
+      return `${providerName} sign-in popup was closed before finishing. Please try again and keep the sign-in window open (or allow pop-ups in your browser settings).`;
     case 'auth/cancelled-popup-request':
-      return `${providerName} sign-in was cancelled before completing.`;
+      return `${providerName} sign-in was interrupted by another sign-in request. Please try again.`;
     case 'auth/popup-blocked':
       return `Your browser blocked the ${providerName} sign-in popup. Please allow popups for this site and try again.`;
     case 'auth/operation-not-allowed':
@@ -208,6 +216,10 @@ function getFriendlyAuthError(error, providerKey) {
 }
 
 async function handleProviderSignIn(providerKey, buttons) {
+  if (isAuthPopupInFlight) {
+    return;
+  }
+  isAuthPopupInFlight = true;
   hideNotice();
 
   const isSignupPage = Boolean(document.querySelector('form[data-form="signup"]'));
@@ -287,9 +299,16 @@ async function handleProviderSignIn(providerKey, buttons) {
       );
     }
   } catch (error) {
-    console.error(`${providerKey} sign-in error:`, error);
-    showNotice(getFriendlyAuthError(error, providerKey), 'error');
+    if (isPopupCancellationError(error)) {
+      if (!auth.currentUser) {
+        showNotice(getFriendlyAuthError(error, providerKey), 'error');
+      }
+    } else {
+      console.error(`${providerKey} sign-in error:`, error);
+      showNotice(getFriendlyAuthError(error, providerKey), 'error');
+    }
   } finally {
+    isAuthPopupInFlight = false;
     if (labelSpan && originalLabel) {
       labelSpan.textContent = originalLabel;
     }
