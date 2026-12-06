@@ -728,6 +728,52 @@ app.use(
 );
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.' }));
 
+
+app.get('/api/admin/applications', requireRole(SYSTEM_ROLES.ADMIN), async (_req, res) => {
+  try {
+    const applications = await repo.getKitchenPartnerApplications();
+    return res.status(200).json({ applications });
+  } catch (err) {
+    console.error(
+      'Admin applications error:',
+      err instanceof Error ? err.message : 'Unknown error'
+    );
+
+    return res.status(500).json({
+      error: 'Unable to load kitchen applications right now.',
+    });
+  }
+});
+
+app.get(
+  '/api/admin/applications/documents/:documentId',
+  requireRole(SYSTEM_ROLES.ADMIN),
+  async (req, res) => {
+    try {
+      const signedUrl = await repo.createKitchenPartnerDocumentSignedUrl(
+        req.params.documentId
+      );
+
+      if (!signedUrl) {
+        return res.status(404).json({
+          error: 'Document not found.',
+        });
+      }
+
+      return res.status(200).json({ signedUrl });
+    } catch (err) {
+      console.error(
+        'Admin document access error:',
+        err instanceof Error ? err.message : 'Unknown error'
+      );
+
+      return res.status(500).json({
+        error: 'Unable to access this document right now.',
+      });
+    }
+  }
+);
+
 // POST /api/auth/logout — Revoke JWT and clear session cookie
 app.post('/api/auth/logout', verifyCsrfForMutation, async (req, res) => {
   try {

@@ -984,7 +984,13 @@
             providerLabel: 'Email & Password',
           };
           form.reset();
-          // Send every role to its workspace.
+          // Admins go to the admin page; every other role goes to its workspace.
+          if (user.role === 'ADMIN') {
+            showNotice('Welcome back, ' + user.fullName + '. Opening the admin page...', 'success');
+            window.location.href = 'admin.html';
+            return;
+          }
+
           showNotice('Welcome back, ' + user.fullName + '. Opening your workspace...', 'success');
           window.location.href = user.dashboardRoute || '/app';
         })

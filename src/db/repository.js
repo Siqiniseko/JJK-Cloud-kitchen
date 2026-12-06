@@ -469,6 +469,85 @@ const repository = {
 
 
 
+  async getKitchenPartnerApplications() {
+    if (!supabase) {
+      throw new Error('Supabase is not connected.');
+    }
+
+    const { data, error } = await supabase
+      .from('kitchen_partners')
+      .select(`
+        id,
+        business_name,
+        registration_number,
+        contact_email,
+        contact_phone,
+        status,
+        created_at,
+        users (
+          full_name,
+          email
+        ),
+        kitchens (
+          id,
+          name,
+          location,
+          service_area,
+          status
+        ),
+        kitchen_partner_documents (
+          id,
+          document_type,
+          original_file_name,
+          mime_type,
+          file_size,
+          created_at
+        )
+      `)
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      throw new Error(`Unable to retrieve kitchen applications: ${error.message}`);
+    }
+
+    return data || [];
+  },
+
+async createKitchenPartnerDocumentSignedUrl(documentId) {
+  if (!supabase) {
+    throw new Error('Supabase is not connected.');
+  }
+
+  if (!documentId || typeof documentId !== 'string') {
+    throw new Error('Invalid document ID.');
+  }
+
+  const { data: document, error: documentError } = await supabase
+    .from('kitchen_partner_documents')
+    .select('storage_path')
+    .eq('id', documentId)
+    .maybeSingle();
+
+  if (documentError) {
+    throw new Error(`Unable to retrieve document: ${documentError.message}`);
+  }
+
+  if (!document) {
+    return null;
+  }
+
+  const { data, error } = await supabase
+    .storage
+    .from('kitchen-documents')
+    .createSignedUrl(document.storage_path, 300);
+
+  if (error) {
+    throw new Error(`Unable to generate document link: ${error.message}`);
+  }
+
+  return data.signedUrl;
+},
+
 async saveKitchenPartnerDocuments(partnerId, files) {
   if (!partnerId || !files || typeof files !== 'object') {
     throw new Error('Invalid partner document upload.');

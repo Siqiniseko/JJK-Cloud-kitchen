@@ -1,0 +1,241 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Dashboard | JJKhozatech Cloud Kitchen</title>
+    <link rel="stylesheet" href="admin.css">
+</head>
+<body>
+
+    <div class="admin-layout">
+
+        <!-- Sidebar -->
+        <aside class="sidebar">
+            <div class="sidebar-brand">
+                <img src="logo.svg" alt="JJKhozatech Logo">
+                <div>
+                    <h2>JJKhoza</h2>
+                    <span>ADMIN PANEL</span>
+                </div>
+            </div>
+
+            <nav class="sidebar-nav">
+                <p class="nav-heading">MAIN MENU</p>
+
+                <a href="#dashboard" class="nav-link active">
+                    <span>▦</span> Dashboard
+                </a>
+
+                <a href="#applications" class="nav-link">
+                    <span>▣</span> Kitchen Applications
+                    <span class="nav-count" id="pendingCount">0</span>
+                </a>
+
+                <a href="#kitchens" class="nav-link">
+                    <span>⌂</span> Kitchens
+                </a>
+
+                <a href="#customers" class="nav-link">
+                    <span>♙</span> Customers
+                </a>
+
+                <a href="#orders" class="nav-link">
+                    <span>▤</span> Orders
+                </a>
+
+                <a href="#reports" class="nav-link">
+                    <span>▥</span> Reports & Analytics
+                </a>
+
+                <p class="nav-heading">ACCOUNT</p>
+
+                <a href="#settings" class="nav-link">
+                    <span>⚙</span> Settings
+                </a>
+            </nav>
+
+            <div class="sidebar-footer">
+                <div class="admin-avatar">A</div>
+                <div>
+                    <strong>Administrator</strong>
+                    <span>System Admin</span>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="main-content">
+
+            <header class="topbar">
+                <div>
+                    <h1>Dashboard Overview</h1>
+                    <p>Welcome back! Here's what's happening today.</p>
+                </div>
+
+                <div class="topbar-actions">
+                    <button class="notification-btn" aria-label="Notifications">
+                        ♧
+                    </button>
+                    <div class="topbar-profile">A</div>
+                </div>
+            </header>
+
+            <!-- Dashboard -->
+            <section id="dashboard" class="dashboard-section">
+
+                <div class="section-heading">
+                    <div>
+                        <h2>Overview</h2>
+                        <p>Monitor your marketplace performance.</p>
+                    </div>
+                </div>
+
+                <div class="stats-grid">
+
+                    <div class="stat-card">
+                        <div class="stat-icon">♙</div>
+                        <p>Total Customers</p>
+                        <h3 id="totalCustomers">0</h3>
+                        <span>Registered customers</span>
+                    </div>
+
+                    <div class="stat-card">
+                        <div class="stat-icon">⌂</div>
+                        <p>Total Kitchens</p>
+                        <h3 id="totalKitchens">0</h3>
+                        <span>Registered kitchens</span>
+                    </div>
+
+                    <div class="stat-card">
+                        <div class="stat-icon">◷</div>
+                        <p>Pending Applications</p>
+                        <h3 id="pendingApplications">0</h3>
+                        <span>Awaiting review</span>
+                    </div>
+
+                    <div class="stat-card">
+                        <div class="stat-icon">▤</div>
+                        <p>Total Orders</p>
+                        <h3 id="totalOrders">0</h3>
+                        <span>Orders placed</span>
+                    </div>
+
+                </div>
+
+                <!-- Recent Applications -->
+                <div class="content-card">
+                    <div class="card-heading">
+                        <div>
+                            <h2>Recent Kitchen Applications</h2>
+                            <p>Review recently submitted kitchen applications.</p>
+                        </div>
+
+                        <a href="#applications" class="view-all">View all</a>
+                    </div>
+
+                    <div class="table-wrapper">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Kitchen Name</th>
+                                    <th>Applicant</th>
+                                    <th>Date Submitted</th>
+                                    <th>Status</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+
+                            <tbody id="recentApplications">
+                                <tr>
+                                    <td colspan="5" class="empty-state">
+                                        No applications to display yet.
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+            </section>
+
+            <!-- Other Sections -->
+            
+<section id="applications" class="dashboard-section">
+    <div class="content-card">
+        <div class="card-heading">
+            <div>
+                <h2>Kitchen Applications</h2>
+                <p>Review and manage kitchen partner applications.</p>
+            </div>
+        </div>
+
+        <div class="table-wrapper">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Business Name</th>
+                        <th>Applicant</th>
+                        <th>Email</th>
+                        <th>Contact Number</th>
+                        <th>Date Applied</th>
+                        <th>Status</th>
+                        <th>Documents</th>
+                    </tr>
+                </thead>
+
+                <tbody id="applicationsTable">
+                    <tr>
+                        <td colspan="7" class="empty-state">
+                            Loading applications...
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</section>
+
+
+            <section id="kitchens" class="dashboard-section">
+                <div class="content-card">
+                    <h2>Kitchen Management</h2>
+                    <p>View and manage registered kitchens.</p>
+                </div>
+            </section>
+
+            <section id="customers" class="dashboard-section">
+                <div class="content-card">
+                    <h2>Customer Management</h2>
+                    <p>View registered marketplace customers.</p>
+                </div>
+            </section>
+
+            <section id="orders" class="dashboard-section">
+                <div class="content-card">
+                    <h2>Order Management</h2>
+                    <p>Monitor and manage customer orders.</p>
+                </div>
+            </section>
+
+            <section id="reports" class="dashboard-section">
+                <div class="content-card">
+                    <h2>Reports & Analytics</h2>
+                    <p>View marketplace performance and reports.</p>
+                </div>
+            </section>
+
+            <section id="settings" class="dashboard-section">
+                <div class="content-card">
+                    <h2>Settings</h2>
+                    <p>Manage administrator settings.</p>
+                </div>
+            </section>
+
+        </main>
+    </div>
+
+    <script src="admin.js"></script>
+</body>
+</html>
