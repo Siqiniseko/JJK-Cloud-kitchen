@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin | JJKhozatech Cloud Kitchen</title>
+    <meta name="robots" content="noindex, nofollow">
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/admin.css">
+    <script src="/admin.js" defer></script>
+  </head>
+  <body class="admin-body">
+    <div class="admin-gate" data-gate>
+      <p data-gate-text>Checking your administrator session…</p>
+      <a class="submit-button admin-gate-link" href="/" data-gate-link hidden>Go to sign in</a>
+    </div>
+
+    <div class="admin-app" data-app hidden>
+      <aside class="admin-sidebar">
+        <div class="brand-lockup admin-brand">
+          <span class="brand-name">JJKhoza<span>tech</span></span>
+          <span class="brand-caption">ADMIN</span>
+        </div>
+        <nav class="admin-nav" aria-label="Admin sections">
+          <button type="button" class="is-active" data-tab="overview">Overview</button>
+          <button type="button" data-tab="partners">Partner applications <span class="admin-count" data-pending-count hidden></span></button>
+          <button type="button" data-tab="users">Users &amp; roles</button>
+          <button type="button" data-tab="audit">Audit log</button>
+        </nav>
+        <div class="admin-me">
+          <p class="admin-me-name" data-me-name></p>
+          <p class="admin-me-email" data-me-email></p>
+          <button type="button" class="admin-link-button" data-sign-out>Sign out</button>
+        </div>
+      </aside>
+
+      <main class="admin-main">
+        <div class="admin-toast" role="status" aria-live="polite" data-toast hidden></div>
+
+        <!-- Overview -->
+        <section data-panel="overview">
+          <header class="admin-header">
+            <p class="form-kicker">ADMINISTRATION</p>
+            <h1>Platform overview</h1>
+          </header>
+          <div class="admin-stats" data-stats></div>
+          <div class="admin-grid-2">
+            <div class="admin-card">
+              <h2>Users by role</h2>
+              <ul class="admin-breakdown" data-users-by-role></ul>
+            </div>
+            <div class="admin-card">
+              <h2>Kitchen partners by status</h2>
+              <ul class="admin-breakdown" data-partners-by-status></ul>
+            </div>
+          </div>
+          <div class="admin-card">
+            <h2>Recent activity</h2>
+            <div class="admin-table-wrap"><table class="admin-table" data-recent-audit></table></div>
+          </div>
+        </section>
+
+        <!-- Partners -->
+        <section data-panel="partners" hidden>
+          <header class="admin-header">
+            <p class="form-kicker">KITCHEN LIFECYCLE</p>
+            <h1>Partner applications</h1>
+            <p class="admin-sub">Applied → Under review → Approved → Active → Suspended / Closed. Only active kitchens receive live orders.</p>
+          </header>
+          <div class="admin-filters">
+            <input type="search" placeholder="Search business, email or area" data-partner-search aria-label="Search partners">
+            <select data-partner-status aria-label="Filter by status">
+              <option value="">All statuses</option>
+            </select>
+          </div>
+          <div class="admin-table-wrap"><table class="admin-table" data-partner-table></table></div>
+        </section>
+
+        <!-- Users -->
+        <section data-panel="users" hidden>
+          <header class="admin-header admin-header-row">
+            <div>
+              <p class="form-kicker">ACCESS CONTROL</p>
+              <h1>Users &amp; roles</h1>
+            </div>
+            <button type="button" class="submit-button admin-primary" data-open-create-user>Add staff user</button>
+          </header>
+          <div class="admin-filters">
+            <input type="search" placeholder="Search name or email" data-user-search aria-label="Search users">
+            <select data-user-role aria-label="Filter by role"><option value="">All roles</option></select>
+            <select data-user-status aria-label="Filter by status">
+              <option value="">Any status</option>
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+            </select>
+          </div>
+          <div class="admin-table-wrap"><table class="admin-table" data-user-table></table></div>
+        </section>
+
+        <!-- Audit -->
+        <section data-panel="audit" hidden>
+          <header class="admin-header">
+            <p class="form-kicker">TRACEABILITY</p>
+            <h1>Audit log</h1>
+          </header>
+          <div class="admin-filters">
+            <input type="search" placeholder="Filter by action, e.g. LOGIN_FAILED" data-audit-action aria-label="Filter by action">
+          </div>
+          <div class="admin-table-wrap"><table class="admin-table" data-audit-table></table></div>
+        </section>
+      </main>
+    </div>
+
+    <!-- Partner detail drawer -->
+    <div class="admin-drawer" data-drawer hidden>
+      <div class="admin-drawer-backdrop" data-close-drawer></div>
+      <div class="admin-drawer-panel" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+        <button type="button" class="admin-drawer-close" data-close-drawer aria-label="Close">×</button>
+        <div data-drawer-body></div>
+      </div>
+    </div>
+
+    <!-- Create user dialog -->
+    <div class="admin-drawer" data-create-user hidden>
+      <div class="admin-drawer-backdrop" data-close-create></div>
+      <form class="admin-drawer-panel admin-form" role="dialog" aria-modal="true" aria-labelledby="create-title" data-create-form novalidate>
+        <button type="button" class="admin-drawer-close" data-close-create aria-label="Close">×</button>
+        <h2 id="create-title">Add staff user</h2>
+        <label>Full name<input name="fullName" required maxlength="80"></label>
+        <label>Email<input name="email" type="email" required maxlength="254"></label>
+        <label>Phone<input name="phoneNumber" required maxlength="25"></label>
+        <label>Role<select name="role" data-create-role></select></label>
+        <label>Temporary password<input name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label>
+        <p class="admin-form-error" data-create-error hidden></p>
+        <button type="submit" class="submit-button">Create user</button>
+      </form>
+    </div>
+  </body>
+</html>

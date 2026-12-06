@@ -15,6 +15,11 @@ const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const repo = require('./src/db/repository');
+const { SYSTEM_ROLES } = require('./src/admin/rules');
+const { createAdminRouter } = require('./src/routes/admin');
+const { createAppRouter } = require('./src/routes/app');
+const { createOrderingService } = require('./src/services/ordering');
+const { seedDemo } = require('./src/db/seed');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -90,24 +95,15 @@ const SESSION_COOKIE_NAME = 'jjk_session';
 const RESET_CODE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const RESET_MAX_ATTEMPTS = 5;
 
-const SYSTEM_ROLES = Object.freeze({
-  ADMIN: 'ADMIN',
-  CENTRAL_OPERATIONS_MANAGER: 'CENTRAL_OPERATIONS_MANAGER',
-  KITCHEN_MANAGER: 'KITCHEN_MANAGER',
-  KITCHEN_STAFF: 'KITCHEN_STAFF',
-  CUSTOMER: 'CUSTOMER',
-  FULFILMENT_OPERATOR: 'FULFILMENT_OPERATOR',
-  VIEWER_AUDITOR: 'VIEWER_AUDITOR',
-});
-
+// Admins get the admin console; every other role gets the role-aware workspace at /app.
 const ROLE_DASHBOARD_ROUTES = Object.freeze({
   ADMIN: '/dashboard/admin',
-  CENTRAL_OPERATIONS_MANAGER: '/dashboard/operations',
-  KITCHEN_MANAGER: '/dashboard/kitchen-manager',
-  KITCHEN_STAFF: '/dashboard/kitchen-staff',
-  CUSTOMER: '/dashboard/customer',
-  FULFILMENT_OPERATOR: '/dashboard/fulfilment',
-  VIEWER_AUDITOR: '/dashboard/auditor',
+  CENTRAL_OPERATIONS_MANAGER: '/app',
+  KITCHEN_MANAGER: '/app',
+  KITCHEN_STAFF: '/app',
+  CUSTOMER: '/app',
+  FULFILMENT_OPERATOR: '/app',
+  VIEWER_AUDITOR: '/app',
 });
 
 const revokedTokens = new Map(); // jti -> expiryMs
@@ -129,6 +125,9 @@ const BLOCKED_FILES = new Set([
   '/security_spec.md',
   '/eslint.config.mjs',
   '/.env.example',
+  '/Dockerfile',
+  '/docker-compose.yml',
+  '/.dockerignore',
 ]);
 
 function hashResetCode(email, code) {
@@ -136,6 +135,13 @@ function hashResetCode(email, code) {
     .createHmac('sha256', JWT_SECRET)
     .update(`${email}:${code}`)
     .digest('hex');
+}
+
+function passwordError(password) {
+  if (password.length < 8) return 'Use at least 8 characters.';
+  if (password.length > 128) return 'Password must be 128 characters or fewer.';
+  if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) return 'Include at least one letter and one number.';
+  return null;
 }
 
 function isValidPhoneNumber(phone) {
@@ -205,18 +211,23 @@ function verifyCsrfForMutation(req, res, next) {
   return res.status(403).json({ error: 'Missing required request verification header.' });
 }
 
-function setSessionCookie(res, token, maxAgeSeconds) {
+// Over HTTPS the cookie is Secure + SameSite=None + Partitioned so the app also works when embedded.
+// Over plain HTTP (local dev, Docker on a LAN address) browsers drop Secure cookies, so fall back to Lax.
+function cookieAttributes(req) {
+  return req.secure
+    ? 'HttpOnly; Secure; SameSite=None; Partitioned; Path=/'
+    : 'HttpOnly; SameSite=Lax; Path=/';
+}
+
+function setSessionCookie(req, res, token, maxAgeSeconds) {
   res.setHeader(
     'Set-Cookie',
-    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=None; Partitioned; Path=/; Max-Age=${maxAgeSeconds}`
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; ${cookieAttributes(req)}; Max-Age=${maxAgeSeconds}`
   );
 }
 
-function clearSessionCookie(res) {
-  res.setHeader(
-    'Set-Cookie',
-    `${SESSION_COOKIE_NAME}=; HttpOnly; Secure; SameSite=None; Partitioned; Path=/; Max-Age=0`
-  );
+function clearSessionCookie(req, res) {
+  res.setHeader('Set-Cookie', `${SESSION_COOKIE_NAME}=; ${cookieAttributes(req)}; Max-Age=0`);
 }
 
 function pruneRevokedTokens() {
@@ -404,13 +415,8 @@ app.post('/api/auth/register', checkRateLimit, verifyCsrfForMutation, handlePart
       }
     }
 
-    if (password.length < 8) {
-      fieldErrors.password = 'Use at least 8 characters.';
-    } else if (password.length > 128) {
-      fieldErrors.password = 'Password must be 128 characters or fewer.';
-    } else if (!/[A-Za-z]/.test(password) || !/\d/.test(password)) {
-      fieldErrors.password = 'Include at least one letter and one number.';
-    }
+    const pwError = passwordError(password);
+    if (pwError) fieldErrors.password = pwError;
 
     if (confirmPassword.length < 1) {
       fieldErrors.confirmPassword = 'Please confirm your password.';
@@ -457,7 +463,16 @@ app.post('/api/auth/register', checkRateLimit, verifyCsrfForMutation, handlePart
         throw new Error('Kitchen partner application was not created successfully.');
      }
 
-     await repo.saveKitchenPartnerDocuments(partnerId, req.files || {});
+      try {
+        await repo.saveKitchenPartnerDocuments(partnerId, req.files || {});
+      } catch (docErr) {
+        // Roll back the half-created account so the applicant can try again with the same email.
+        await repo.deleteUserCascade(user.id);
+        console.error('Partner document upload error:', docErr instanceof Error ? docErr.message : 'Unknown error');
+        return res.status(502).json({
+          error: 'We could not store your documents right now. Nothing was saved — please try again.',
+        });
+      }
 
       await repo.recordAudit(
         user.id,
@@ -537,7 +552,7 @@ app.post('/api/auth/login', checkRateLimit, verifyCsrfForMutation, async (req, r
     const ttlSeconds = rememberMe ? JWT_REMEMBER_SECONDS : JWT_DEFAULT_SECONDS;
     await repo.recordAudit(user.id, 'LOGIN_SUCCESS', user.id, 'User signed in via email');
     const token = issueToken(user, ttlSeconds);
-    setSessionCookie(res, token, ttlSeconds);
+    setSessionCookie(req, res, token, ttlSeconds);
 
     return res.status(200).json({
       message: 'Signed in successfully.',
@@ -665,7 +680,7 @@ app.post('/api/auth/reset-password', checkRateLimit, verifyCsrfForMutation, asyn
     const newHash = await bcrypt.hash(newPassword, 12);
     await repo.updateUserPasswordAndBumpVersion(user.id, newHash, user.tokenVersion + 1);
     await repo.deleteResetCode(email);
-    clearSessionCookie(res);
+    clearSessionCookie(req, res);
     await repo.recordAudit(user.id, 'PASSWORD_RESET_COMPLETED', user.id, 'Password updated and prior sessions invalidated');
 
     return res.status(200).json({
@@ -686,16 +701,33 @@ app.get('/api/auth/me', requireAuth, (req, res) => {
   });
 });
 
-// GET /api/admin/overview — Role-protected Admin endpoint
-app.get('/api/admin/overview', requireRole(SYSTEM_ROLES.ADMIN), async (_req, res) => {
-  try {
-    const overview = await repo.getAdminOverview();
-    return res.status(200).json(overview);
-  } catch (err) {
-    console.error('Admin overview error:', err instanceof Error ? err.message : 'Unknown error');
-    return res.status(500).json({ error: 'Unable to load admin overview right now.' });
-  }
-});
+// /api/admin/* — Administrator module (users, roles, partner approvals, audit log)
+app.use(
+  '/api/admin',
+  createAdminRouter({
+    repo,
+    requireRole,
+    verifyCsrf: verifyCsrfForMutation,
+    toUserDto,
+    validators: {
+      email: (email) => EMAIL_PATTERN.test(email) && email.length <= 254,
+      phone: isValidPhoneNumber,
+      password: passwordError,
+    },
+  })
+);
+app.use('/api/admin', (_req, res) => res.status(404).json({ error: 'Not found.' }));
+
+// /api/* — Catalogue, menu, orders, payments, quality, fulfilment, kitchens, reports
+app.use(
+  '/api',
+  createAppRouter({
+    service: createOrderingService({ repo }),
+    requireAuth,
+    verifyCsrf: verifyCsrfForMutation,
+  })
+);
+app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.' }));
 
 // POST /api/auth/logout — Revoke JWT and clear session cookie
 app.post('/api/auth/logout', verifyCsrfForMutation, async (req, res) => {
@@ -710,7 +742,7 @@ app.post('/api/auth/logout', verifyCsrfForMutation, async (req, res) => {
   } catch {
     // Always clear cookie even if lookup fails
   }
-  clearSessionCookie(res);
+  clearSessionCookie(req, res);
   return res.status(200).json({ message: 'Signed out successfully.' });
 });
 
@@ -722,6 +754,8 @@ app.use((req, res, next) => {
     req.path.startsWith('/src/') ||
     req.path === '/src' ||
     req.path.startsWith('/supabase/') ||
+    req.path.startsWith('/tests/') ||
+    req.path === '/tests' ||
     req.path === '/supabase'
   ) {
     return res.status(404).send('Not found');
@@ -739,9 +773,92 @@ app.get(['/', '/signin.html'], (_req, res) => {
   res.sendFile(path.join(__dirname, 'index.html'));
 });
 
-app.listen(PORT, HOST, () => {
-  const dbMode = repo.isSupabaseConfigured()
-    ? 'Supabase PostgreSQL'
-    : 'in-memory fallback (set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to connect Supabase)';
-  console.log(`Server running at http://${HOST}:${PORT} [${dbMode}]`);
+// Admin dashboard page. The page is public HTML; every piece of data it shows
+// comes from /api/admin/*, which enforces the ADMIN role server-side.
+app.get(['/dashboard/admin', '/dashboard/admin/'], (_req, res) => {
+  res.sendFile(path.join(__dirname, 'admin.html'));
 });
+
+// Role-aware workspace (customer ordering, kitchen, fulfilment, operations, auditor).
+app.get(['/app', '/app/'], (_req, res) => {
+  res.sendFile(path.join(__dirname, 'app.html'));
+});
+
+/**
+ * Ensure an administrator account exists.
+ * - ADMIN_EMAIL + ADMIN_PASSWORD set: create that admin, or promote/reactivate the existing account.
+ * - Not set, in-memory mode only: create a demo admin with a random password printed to the console.
+ */
+async function ensureAdminAccount() {
+  const envEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+  const envPassword = process.env.ADMIN_PASSWORD || '';
+  const envName = (process.env.ADMIN_NAME || 'Platform Administrator').trim().slice(0, 80);
+  const envPhone = (process.env.ADMIN_PHONE || '+27 10 000 0000').trim();
+
+  if (envEmail && envPassword) {
+    if (!EMAIL_PATTERN.test(envEmail)) throw new Error('ADMIN_EMAIL is not a valid email address.');
+    const pwErr = passwordError(envPassword);
+    if (pwErr) throw new Error(`ADMIN_PASSWORD is too weak: ${pwErr}`);
+    const existing = await repo.findUserByEmail(envEmail);
+    if (!existing) {
+      const passwordHash = await bcrypt.hash(envPassword, 12);
+      const admin = await repo.createCustomerUser({
+        fullName: envName, email: envEmail, phoneNumber: envPhone, passwordHash, role: SYSTEM_ROLES.ADMIN,
+      });
+      await repo.recordAudit('system', 'ADMIN_BOOTSTRAP', admin.id, `Administrator ${envEmail} created from environment`);
+      console.log(`Administrator account created: ${envEmail}`);
+    } else {
+      if (existing.role !== SYSTEM_ROLES.ADMIN) {
+        await repo.updateUserRole(existing.id, SYSTEM_ROLES.ADMIN);
+        await repo.recordAudit('system', 'ADMIN_BOOTSTRAP', existing.id, `${envEmail} promoted to ADMIN from environment`);
+      }
+      if (!existing.active) await repo.setUserActive(existing.id, true);
+    }
+    return;
+  }
+
+  if (!repo.isSupabaseConfigured()) {
+    const email = 'admin@jjkhozatech.local';
+    if (await repo.findUserByEmail(email)) return;
+    const password = `Admin-${crypto.randomBytes(6).toString('hex')}1`;
+    const passwordHash = await bcrypt.hash(password, 12);
+    await repo.createCustomerUser({
+      fullName: 'Demo Administrator', email, phoneNumber: envPhone, passwordHash, role: SYSTEM_ROLES.ADMIN,
+    });
+    console.log('──────────────────────────────────────────────────────────');
+    console.log(' Demo admin (in-memory mode, resets on restart):');
+    console.log(`   email:    ${email}`);
+    console.log(`   password: ${password}`);
+    console.log(' Set ADMIN_EMAIL / ADMIN_PASSWORD to choose your own.');
+    console.log('──────────────────────────────────────────────────────────');
+  } else {
+    console.warn('No ADMIN_EMAIL / ADMIN_PASSWORD set — no administrator was bootstrapped.');
+  }
+}
+
+/** In-memory mode only: starter menu, demo staff accounts and one active kitchen (DEMO_SEED=false to skip). */
+async function seedDemoData() {
+  if (repo.isSupabaseConfigured() || process.env.DEMO_SEED === 'false') return;
+  const password = await seedDemo({ repo, password: process.env.DEMO_PASSWORD });
+  if (password) {
+    console.log(' Demo accounts (in-memory mode), password for all: ' + password);
+    console.log('   ops@jjk.demo · kitchen@jjk.demo · staff@jjk.demo · driver@jjk.demo · auditor@jjk.demo · customer@jjk.demo');
+    console.log(' Demo kitchen: "Soweto Grill House" (service area: Soweto)');
+  }
+}
+
+if (require.main === module) {
+  ensureAdminAccount()
+    .then(seedDemoData)
+    .catch((err) => console.error('Admin bootstrap failed:', err instanceof Error ? err.message : err))
+    .finally(() => {
+      app.listen(PORT, HOST, () => {
+        const dbMode = repo.isSupabaseConfigured()
+          ? 'Supabase PostgreSQL'
+          : 'in-memory fallback (set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to connect Supabase)';
+        console.log(`Server running at http://${HOST}:${PORT} [${dbMode}]`);
+      });
+    });
+}
+
+module.exports = { app, ensureAdminAccount, seedDemoData };

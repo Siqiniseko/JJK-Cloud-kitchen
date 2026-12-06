@@ -1,0 +1,200 @@
+'use strict';
+// End-to-end order journey through the REST API (in-memory store).
+process.env.SUPABASE_URL = '';
+process.env.SUPABASE_SERVICE_ROLE_KEY = '';
+process.env.ADMIN_EMAIL = 'root@test.local';
+process.env.ADMIN_PASSWORD = 'RootPass123';
+process.env.DEMO_PASSWORD = 'DemoPass123';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { app, ensureAdminAccount, seedDemoData } = require('../server');
+
+let server;
+let base;
+const tokens = {};
+
+async function call(path, { method = 'GET', as, body } = {}) {
+  const headers = { 'X-Requested-With': 'fetch', Accept: 'application/json' };
+  if (as) headers.Authorization = `Bearer ${tokens[as]}`;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const res = await fetch(base + path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+  return { status: res.status, data: await res.json() };
+}
+
+async function login(name, email, password = 'DemoPass123') {
+  const r = await call('/api/auth/login', { method: 'POST', body: { email, password } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  tokens[name] = r.data.accessToken;
+}
+
+async function menuIds() {
+  const m = await call('/api/catalog/menu?area=Soweto');
+  assert.equal(m.status, 200);
+  const items = m.data.categories.flatMap((c) => c.items);
+  return { burger: items.find((i) => i.name === 'Classic Beef Burger'), chips: items.find((i) => i.name === 'Chips (Regular)') };
+}
+
+test.before(async () => {
+  await ensureAdminAccount();
+  await seedDemoData();
+  await new Promise((resolve) => { server = app.listen(0, '127.0.0.1', resolve); });
+  base = `http://127.0.0.1:${server.address().port}`;
+  await login('admin', 'root@test.local', 'RootPass123');
+  await login('ops', 'ops@jjk.demo');
+  await login('manager', 'kitchen@jjk.demo');
+  await login('staff', 'staff@jjk.demo');
+  await login('driver', 'driver@jjk.demo');
+  await login('auditor', 'auditor@jjk.demo');
+  await login('customer', 'customer@jjk.demo');
+});
+test.after(() => new Promise((resolve) => server.close(resolve)));
+
+test('catalogue lists active service areas and the brand menu', async () => {
+  const areas = await call('/api/catalog/areas');
+  assert.deepEqual(areas.data.areas, ['Soweto']);
+  const { burger } = await menuIds();
+  assert.equal(burger.priceCents, 8900);
+  assert.equal(burger.available, true);
+  assert.equal((await call('/api/catalog/menu?area=Sandton')).data.kitchens.length, 0);
+});
+
+test('delivery order: menu → kitchen → QC → delivery → completed, fully traceable', async () => {
+  const { burger, chips } = await menuIds();
+  const placed = await call('/api/orders', { method: 'POST', as: 'customer', body: {
+    serviceArea: 'Soweto', fulfilmentMethod: 'DELIVERY', deliveryAddress: '12 Vilakazi St, Orlando West',
+    items: [{ menuItemId: burger.id, quantity: 2, priceCents: 1 }, { menuItemId: chips.id, quantity: 1 }],
+  } });
+  assert.equal(placed.status, 201, JSON.stringify(placed.data));
+  const o = placed.data.order;
+  assert.equal(o.status, 'PLACED');
+  assert.equal(o.totalCents, 2 * 8900 + 2900 + 2500, 'server-side pricing ignores client prices');
+  assert.equal(o.kitchen.name, 'Soweto Grill House');
+  const id = o.id;
+  const status = (as, s, extra = {}) => call(`/api/orders/${id}/status`, { method: 'POST', as, body: { status: s, ...extra } });
+
+  // Kitchen cannot accept before payment
+  assert.equal((await status('manager', 'ACCEPTED')).status, 409);
+
+  // Sandbox payment: failure then success
+  const failed = await call(`/api/orders/${id}/payment`, { method: 'POST', as: 'customer', body: { simulateFailure: true } });
+  assert.equal(failed.data.order.status, 'PAYMENT_FAILED');
+  const paid = await call(`/api/orders/${id}/payment`, { method: 'POST', as: 'customer', body: {} });
+  assert.equal(paid.data.order.status, 'PAYMENT_CONFIRMED');
+  assert.equal(paid.data.order.payment.status, 'CONFIRMED');
+
+  // Kitchen view hides customer contact details (data minimisation)
+  const kView = await call(`/api/orders/${id}`, { as: 'staff' });
+  assert.equal(kView.data.order.deliveryAddress, null);
+  assert.equal(kView.data.order.customerPhone, null);
+
+  assert.equal((await status('staff', 'ACCEPTED')).status, 403, 'staff cannot accept');
+  assert.equal((await status('manager', 'ACCEPTED')).data.order.status, 'ACCEPTED');
+  assert.equal((await status('staff', 'PREPARING')).data.order.status, 'PREPARING');
+
+  // Failed QC keeps the order in preparation and records the exception
+  const qcFail = await call(`/api/orders/${id}/quality-checks`, { method: 'POST', as: 'staff', body: {
+    orderAccurate: true, packagingOk: false, foodQualityOk: true, exceptionNotes: 'Lid cracked', correctiveAction: 'Repacked',
+  } });
+  assert.equal(qcFail.data.order.status, 'PREPARING');
+  const qcPass = await call(`/api/orders/${id}/quality-checks`, { method: 'POST', as: 'staff', body: { orderAccurate: true, packagingOk: true, foodQualityOk: true } });
+  assert.equal(qcPass.data.order.status, 'QUALITY_CHECKED');
+  assert.equal(qcPass.data.order.qualityChecks.length, 2);
+
+  // Delivery steps need a claimed operator
+  assert.equal((await status('driver', 'OUT_FOR_DELIVERY')).status, 403);
+  const claimed = await call(`/api/orders/${id}/assignment`, { method: 'POST', as: 'driver', body: {} });
+  assert.equal(claimed.data.order.fulfilment.status, 'ASSIGNED');
+  assert.equal(claimed.data.order.deliveryAddress, '12 Vilakazi St, Orlando West', 'assigned driver sees the address');
+  assert.equal((await status('driver', 'OUT_FOR_DELIVERY')).data.order.status, 'OUT_FOR_DELIVERY');
+  assert.equal((await status('driver', 'COMPLETED')).status, 400, 'handover recipient required');
+  const done = await status('driver', 'COMPLETED', { handoverTo: 'Cathy' });
+  assert.equal(done.data.order.status, 'COMPLETED');
+  assert.equal(done.data.order.fulfilment.handoverTo, 'Cathy');
+
+  // Customer tracks the full history and leaves feedback once
+  const track = await call(`/api/orders/${id}`, { as: 'customer' });
+  assert.deepEqual(track.data.order.history.map((h) => h.to), [
+    'PLACED', 'PAYMENT_FAILED', 'PAYMENT_CONFIRMED', 'ACCEPTED', 'PREPARING', 'QUALITY_CHECKED', 'OUT_FOR_DELIVERY', 'COMPLETED',
+  ]);
+  assert.equal((await call(`/api/orders/${id}/feedback`, { method: 'POST', as: 'customer', body: { rating: 5, comment: 'Lekker!' } })).status, 200);
+  assert.equal((await call(`/api/orders/${id}/feedback`, { method: 'POST', as: 'customer', body: { rating: 4 } })).status, 409);
+
+  // Reports and audit trail
+  const rep = await call('/api/reports', { as: 'ops' });
+  assert.ok(rep.data.sales.totals.revenueCents >= o.totalCents);
+  const audit = await call('/api/admin/audit-logs?action=ORDER_STATUS_CHANGED', { as: 'admin' });
+  assert.equal(audit.data.logs.filter((l) => l.targetId === id).length, 4); // accept, prepare, out for delivery, complete
+});
+
+test('collection order handed over at the kitchen', async () => {
+  const { burger } = await menuIds();
+  const id = (await call('/api/orders', { method: 'POST', as: 'customer', body: { serviceArea: 'Soweto', fulfilmentMethod: 'COLLECTION', items: [{ menuItemId: burger.id, quantity: 1 }] } })).data.order.id;
+  await call(`/api/orders/${id}/payment`, { method: 'POST', as: 'customer', body: {} });
+  const st = (as, s, extra) => call(`/api/orders/${id}/status`, { method: 'POST', as, body: { status: s, ...extra } });
+  await st('manager', 'ACCEPTED');
+  await st('staff', 'PREPARING');
+  await call(`/api/orders/${id}/quality-checks`, { method: 'POST', as: 'staff', body: { orderAccurate: true, packagingOk: true, foodQualityOk: true } });
+  assert.equal((await st('staff', 'OUT_FOR_DELIVERY')).status, 403);
+  assert.equal((await st('staff', 'READY_FOR_COLLECTION')).data.order.status, 'READY_FOR_COLLECTION');
+  assert.equal((await st('staff', 'COMPLETED', { handoverTo: 'Cathy C.' })).data.order.status, 'COMPLETED');
+});
+
+test('rejection, reassignment and refund are controlled by operations', async () => {
+  const { burger } = await menuIds();
+  const id = (await call('/api/orders', { method: 'POST', as: 'customer', body: { serviceArea: 'Soweto', fulfilmentMethod: 'COLLECTION', items: [{ menuItemId: burger.id, quantity: 1 }] } })).data.order.id;
+  await call(`/api/orders/${id}/payment`, { method: 'POST', as: 'customer', body: {} });
+  assert.equal((await call(`/api/orders/${id}/status`, { method: 'POST', as: 'manager', body: { status: 'REJECTED' } })).status, 400, 'reason required');
+  assert.equal((await call(`/api/orders/${id}/status`, { method: 'POST', as: 'manager', body: { status: 'REJECTED', note: 'Gas outage' } })).data.order.status, 'REJECTED');
+
+  // Only one kitchen exists, so there is nowhere eligible to reassign to
+  const eligible = await call(`/api/orders/${id}/eligible-kitchens`, { as: 'ops' });
+  assert.equal(eligible.data.kitchens.length, 0);
+  assert.equal((await call(`/api/orders/${id}/reassign`, { method: 'POST', as: 'customer', body: {} })).status, 403);
+
+  assert.equal((await call(`/api/orders/${id}/status`, { method: 'POST', as: 'ops', body: { status: 'REFUND_PENDING', note: 'Kitchen rejected' } })).data.order.payment.status, 'REFUND_PENDING');
+  const refunded = await call(`/api/orders/${id}/status`, { method: 'POST', as: 'ops', body: { status: 'REFUNDED' } });
+  assert.equal(refunded.data.order.status, 'REFUNDED');
+  assert.equal(refunded.data.order.payment.status, 'REFUNDED');
+});
+
+test('kitchen eligibility: unavailable items and suspended kitchens block orders', async () => {
+  const { burger, chips } = await menuIds();
+  const kitchens = (await call('/api/kitchens/mine', { as: 'manager' })).data.kitchens;
+  const k = kitchens[0];
+  assert.equal((await call(`/api/kitchens/${k.id}/menu/${burger.id}`, { method: 'PUT', as: 'staff', body: { available: false } })).status, 403);
+  await call(`/api/kitchens/${k.id}/menu/${burger.id}`, { method: 'PUT', as: 'manager', body: { available: false } });
+  const blocked = await call('/api/orders', { method: 'POST', as: 'customer', body: { serviceArea: 'Soweto', fulfilmentMethod: 'COLLECTION', items: [{ menuItemId: burger.id, quantity: 1 }] } });
+  assert.equal(blocked.status, 409);
+  assert.equal((await call('/api/orders', { method: 'POST', as: 'customer', body: { serviceArea: 'Soweto', fulfilmentMethod: 'COLLECTION', items: [{ menuItemId: chips.id, quantity: 1 }] } })).status, 201);
+  await call(`/api/kitchens/${k.id}/menu/${burger.id}`, { method: 'PUT', as: 'manager', body: { available: true } });
+
+  assert.equal((await call(`/api/kitchens/${k.id}`, { method: 'PATCH', as: 'manager', body: { operatingHours: '25:00-99:00' } })).status, 400);
+});
+
+test('permissions: scoping and read-only roles', async () => {
+  // Customers only see their own orders; ops/auditor see everything; auditor cannot change anything
+  await call('/api/auth/register', { method: 'POST', body: { fullName: 'Other Person', email: 'other@test.local', phoneNumber: '0820000001', password: 'Other1234', confirmPassword: 'Other1234', termsAccepted: true } });
+  await login('other', 'other@test.local', 'Other1234');
+  assert.equal((await call('/api/orders', { as: 'other' })).data.orders.length, 0);
+  const all = await call('/api/orders', { as: 'auditor' });
+  assert.ok(all.data.orders.length >= 3);
+  const someId = all.data.orders[0].id;
+  assert.equal((await call(`/api/orders/${someId}`, { as: 'other' })).status, 404);
+  assert.equal((await call(`/api/orders/${someId}/status`, { method: 'POST', as: 'auditor', body: { status: 'CANCELLED' } })).status, 403);
+  assert.equal((await call('/api/menu/items', { method: 'POST', as: 'auditor', body: { name: 'X' } })).status, 403);
+  assert.equal((await call('/api/orders', { method: 'POST', as: 'ops', body: {} })).status, 403, 'only customers place orders');
+  assert.equal((await call('/api/orders')).status, 401);
+});
+
+test('operations manage the menu; unpublished items are hidden from customers', async () => {
+  const menu = await call('/api/menu', { as: 'ops' });
+  const cat = menu.data.categories[0];
+  const created = await call('/api/menu/items', { method: 'POST', as: 'ops', body: { name: 'Vetkoek', categoryId: cat.id, priceCents: 3500 } });
+  assert.equal(created.status, 201, JSON.stringify(created.data));
+  const names = async () => (await call('/api/catalog/menu?area=Soweto')).data.categories.flatMap((c) => c.items).map((i) => i.name);
+  assert.equal((await names()).includes('Vetkoek'), false, 'new items start unpublished');
+  await call(`/api/menu/items/${created.data.id}`, { method: 'PATCH', as: 'ops', body: { isPublished: true } });
+  assert.equal((await names()).includes('Vetkoek'), true);
+  assert.equal((await call('/api/menu/items', { method: 'POST', as: 'ops', body: { name: 'Bad', categoryId: cat.id, priceCents: -5 } })).status, 400);
+});
