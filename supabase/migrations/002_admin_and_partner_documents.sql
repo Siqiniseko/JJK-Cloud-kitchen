@@ -30,8 +30,8 @@ CREATE TABLE IF NOT EXISTS public.kitchen_partner_documents (
   original_file_name VARCHAR(255) NOT NULL,
   mime_type VARCHAR(100) NOT NULL CHECK (mime_type IN ('application/pdf', 'image/jpeg', 'image/png')),
   file_size INTEGER NOT NULL CHECK (file_size > 0 AND file_size <= 10485760),
-  expires_at DATE,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT unique_partner_document UNIQUE (partner_id, document_type)
 );
 
 CREATE INDEX IF NOT EXISTS idx_partner_documents_partner_id ON public.kitchen_partner_documents (partner_id);
@@ -42,4 +42,7 @@ ALTER TABLE public.kitchen_partner_documents ENABLE ROW LEVEL SECURITY;
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 VALUES ('kitchen-documents', 'kitchen-documents', FALSE, 10485760,
         ARRAY['application/pdf', 'image/jpeg', 'image/png'])
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT (id) DO UPDATE
+  SET public = FALSE,
+      file_size_limit = EXCLUDED.file_size_limit,
+      allowed_mime_types = EXCLUDED.allowed_mime_types;
