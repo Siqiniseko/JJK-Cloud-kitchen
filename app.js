@@ -13,7 +13,7 @@
   };
   var ROLE_LABEL = {
     CUSTOMER: 'CUSTOMER', KITCHEN_MANAGER: 'KITCHEN', KITCHEN_STAFF: 'KITCHEN', FULFILMENT_OPERATOR: 'FULFILMENT',
-    CENTRAL_OPERATIONS_MANAGER: 'OPERATIONS', ADMIN: 'OPERATIONS', VIEWER_AUDITOR: 'AUDITOR',
+    CENTRAL_OPERATIONS_MANAGER: 'OPERATIONS', VIEWER_AUDITOR: 'AUDITOR',
   };
 
   var state = { me: null, view: null, drawerOrderId: null, seenNew: null };
@@ -115,7 +115,7 @@
     $('[data-gate-link]').hidden = false;
   }
 
-  var isOps = function () { return state.me.role === 'ADMIN' || state.me.role === 'CENTRAL_OPERATIONS_MANAGER'; };
+  var isOps = function () { return state.me.role === 'CENTRAL_OPERATIONS_MANAGER'; };
 
   // ------------------------------------------------------------------ order drawer
   var ACTION_LABEL = {
@@ -837,7 +837,7 @@
       var q = new URLSearchParams({ search: search.value, role: roleSel.value, status: statusSel.value });
       return api('/api/management/users?' + q.toString()).then(function (d) {
         out.replaceChildren(table(['User', 'Phone', 'Role', 'Status', 'Joined', ''], d.users.map(function (u) {
-          var locked = u.id === state.me.id || u.role === 'ADMIN';
+          var locked = u.id === state.me.id;
           var roleCell;
           if (locked) roleCell = el('span', { text: humanize(u.role) + (u.id === state.me.id ? ' (you)' : '') });
           else {
@@ -931,7 +931,6 @@
     KITCHEN_STAFF: ['board', 'kitchen'],
     FULFILMENT_OPERATOR: ['deliveries'],
     CENTRAL_OPERATIONS_MANAGER: ['dashboard', 'orders', 'partners', 'kitchen', 'menu', 'users', 'reports', 'feedback', 'audit'],
-    ADMIN: ['dashboard', 'orders', 'partners', 'kitchen', 'menu', 'users', 'reports', 'feedback', 'audit'],
     VIEWER_AUDITOR: ['dashboard', 'orders', 'menu', 'reports', 'feedback', 'audit'],
   };
 
@@ -962,7 +961,7 @@
         $('[data-me-email]').textContent = d.user.email + ' · ' + humanize(d.user.role);
         var nav = $('[data-nav]');
         ROLE_VIEWS[d.user.role].forEach(function (v) {
-          var label = v === 'kitchen' && (d.user.role === 'CENTRAL_OPERATIONS_MANAGER' || d.user.role === 'ADMIN') ? 'Kitchens' : VIEWS[v].label;
+          var label = v === 'kitchen' && d.user.role === 'CENTRAL_OPERATIONS_MANAGER' ? 'Kitchens' : VIEWS[v].label;
           nav.appendChild(el('button', { text: label, attrs: { type: 'button', 'data-view': v }, on: { click: function () { show(v); } } }));
         });
         $('[data-gate]').hidden = true;

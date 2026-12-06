@@ -16,7 +16,7 @@ class AppError extends Error {
   }
 }
 
-const OPS_ROLES = ['ADMIN', 'CENTRAL_OPERATIONS_MANAGER'];
+const OPS_ROLES = ['CENTRAL_OPERATIONS_MANAGER'];
 const READ_ALL_ROLES = [...OPS_ROLES, 'VIEWER_AUDITOR'];
 const KITCHEN_ROLES = ['KITCHEN_MANAGER', 'KITCHEN_STAFF'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

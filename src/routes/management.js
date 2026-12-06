@@ -9,7 +9,7 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 
 /**
  * Management API (mounted at /api/management): users and roles, kitchen partner approvals
- * and the audit log. Run by Central Operations Managers (and ADMIN accounts) from the
+ * and the audit log. Run by Central Operations Managers from the
  * operations workspace. VIEWER_AUDITOR may read the audit log only.
  *
  * @param {object} deps
@@ -39,7 +39,7 @@ function createManagementRouter({ repo, requireRole, verifyCsrf, toUserDto, vali
   const str = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
   router.get('/roles', managers, (_req, res) => {
-    res.json({ roles: rules.ROLE_NAMES.filter((r) => r !== SYSTEM_ROLES.ADMIN), partnerStatuses: rules.PARTNER_STATUSES, partnerTransitions: rules.PARTNER_TRANSITIONS });
+    res.json({ roles: rules.ROLE_NAMES, partnerStatuses: rules.PARTNER_STATUSES, partnerTransitions: rules.PARTNER_TRANSITIONS });
   });
 
   // ---- Users ---------------------------------------------------------------
@@ -70,7 +70,7 @@ function createManagementRouter({ repo, requireRole, verifyCsrf, toUserDto, vali
     if (fullName.length < 2 || fullName.length > 80) fieldErrors.fullName = 'Enter a name (2–80 characters).';
     if (!validators.email(email)) fieldErrors.email = 'Enter a valid email address.';
     if (!validators.phone(phoneNumber)) fieldErrors.phoneNumber = 'Enter a valid phone number (9 to 15 digits).';
-    if (!rules.isValidRole(role) || role === SYSTEM_ROLES.ADMIN) fieldErrors.role = 'Choose a valid role.';
+    if (!rules.isValidRole(role)) fieldErrors.role = 'Choose a valid role.';
     const pwError = validators.password(password);
     if (pwError) fieldErrors.password = pwError;
     if (Object.keys(fieldErrors).length) {

@@ -97,7 +97,6 @@ const RESET_MAX_ATTEMPTS = 5;
 
 // Every role uses the role-aware workspace at /app.
 const ROLE_DASHBOARD_ROUTES = Object.freeze({
-  ADMIN: '/app',
   CENTRAL_OPERATIONS_MANAGER: '/app',
   KITCHEN_MANAGER: '/app',
   KITCHEN_STAFF: '/app',
@@ -802,7 +801,7 @@ async function ensureOpsManagerAccount() {
     console.log(`Operations manager account created: ${envEmail}`);
     return;
   }
-  if (existing.role !== role && existing.role !== SYSTEM_ROLES.ADMIN) {
+  if (existing.role !== role) {
     await repo.updateUserRole(existing.id, role);
     await repo.recordAudit('system', 'OPS_MANAGER_BOOTSTRAP', existing.id, `${envEmail} promoted to ${role} from environment`);
   }

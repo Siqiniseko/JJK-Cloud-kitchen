@@ -23,23 +23,21 @@ test('only ACTIVE kitchens may receive live orders', () => {
   }
 });
 
-test('role validation accepts the 7 system roles only', () => {
-  assert.equal(rules.ROLE_NAMES.length, 7);
-  assert.ok(rules.isValidRole('ADMIN'));
+test('role validation accepts the 6 system roles only', () => {
+  assert.equal(rules.ROLE_NAMES.length, 6);
+  assert.ok(rules.isValidRole('CENTRAL_OPERATIONS_MANAGER'));
   assert.equal(rules.isValidRole('SUPERUSER'), false);
   assert.equal(rules.isValidRole(undefined), false);
 });
 
-test('managers cannot change themselves, admins, or grant ADMIN; one ops manager must remain', () => {
+test('managers cannot change themselves; one ops manager must remain', () => {
   const ops = { id: 'o1', role: 'CENTRAL_OPERATIONS_MANAGER', active: true };
   const staff = { id: 's1', role: 'KITCHEN_STAFF', active: true };
-  const admin = { id: 'a1', role: 'ADMIN', active: true };
   assert.match(rules.checkUserChange({ actorId: 'o1', target: ops, nextActive: false, activeOpsManagerCount: 3 }), /your own/);
-  assert.match(rules.checkUserChange({ actorId: 'o1', target: admin, nextActive: false, activeOpsManagerCount: 3 }), /Administrator accounts/);
-  assert.match(rules.checkUserChange({ actorId: 'o1', target: staff, nextRole: 'ADMIN', activeOpsManagerCount: 3 }), /cannot be assigned/);
   assert.match(rules.checkUserChange({ actorId: 'o2', target: ops, nextRole: 'CUSTOMER', activeOpsManagerCount: 1 }), /At least one/);
+  assert.match(rules.checkUserChange({ actorId: 'o2', target: ops, nextActive: false, activeOpsManagerCount: 1 }), /At least one/);
   assert.equal(rules.checkUserChange({ actorId: 'o2', target: ops, nextActive: false, activeOpsManagerCount: 2 }), null);
   assert.equal(rules.checkUserChange({ actorId: 'o1', target: staff, nextRole: 'FULFILMENT_OPERATOR', activeOpsManagerCount: 1 }), null);
   assert.equal(rules.checkUserChange({ actorId: 'o1', target: null }), 'User not found.');
-  assert.deepEqual(rules.MANAGEMENT_ROLES, ['ADMIN', 'CENTRAL_OPERATIONS_MANAGER']);
+  assert.deepEqual(rules.MANAGEMENT_ROLES, ['CENTRAL_OPERATIONS_MANAGER']);
 });

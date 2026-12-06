@@ -52,10 +52,13 @@ The console prints the demo password (set `DEMO_PASSWORD` to fix it, `DEMO_SEED=
 Run the migrations in order in the Supabase SQL editor (or `supabase db push`):
 
 1. `supabase/migrations/001_day1_auth_schema.sql`: roles, users, customers, kitchen partners, kitchens, reset codes, audit log
-2. `supabase/migrations/002_admin_and_partner_documents.sql`: partner documents table, private `kitchen-documents` storage bucket, review notes
+2. `supabase/migrations/002_partner_documents.sql`: partner documents table, private `kitchen-documents` storage bucket, review notes
 3. `supabase/migrations/003_menu_orders_fulfilment.sql`: menu categories and items, per-kitchen availability, kitchen staff, orders, order items, payments, fulfilments, quality checks, status history, feedback, and a starter brand menu
 
-All three are already applied to the linked Supabase project. Every table has RLS enabled with no policies,
+4. `supabase/migrations/004_six_roles.sql`: moves the app to six roles. Accounts on the retired seventh role become Central Operations Managers.
+
+001–003 are already applied to the linked Supabase project; **004 is not yet applied**. Until it runs, the one account
+there on the retired role has no workspace. Every table has RLS enabled with no policies,
 so only the server (using the service-role key) can read or write. Money is stored in integer cents (ZAR).
 
 After switching to Supabase there are no demo accounts. To get a kitchen live: an applicant signs up as a
@@ -134,7 +137,7 @@ their phone number or address. A driver sees the address only after claiming the
 
 Central Operations Managers run this from the operations workspace (`/app` → *Partner applications*,
 *Users & roles*, *Audit log*). The API is `src/routes/management.js`, mounted at `/api/management`, with the rules in
-`src/domain/roles.js`. The `ADMIN` role still exists in the database and has the same access, but there is no separate admin console.
+`src/domain/roles.js`.
 
 | Method | Endpoint | Who |
 |--------|----------|-----|
@@ -152,7 +155,7 @@ Business rules enforced on the server:
 - **Kitchen lifecycle:** `APPLIED → UNDER_REVIEW → APPROVED → ACTIVE ⇄ SUSPENDED`, and any status can move to `CLOSED`. Invalid jumps return `409`. Rejecting an application requires a reason.
 - On approval, the applicant's account is promoted from `CUSTOMER` to `KITCHEN_MANAGER`.
 - Changing a user's role or deactivating them signs them out everywhere at once.
-- Nobody can change their own role or deactivate themselves. `ADMIN` accounts cannot be changed and the `ADMIN` role cannot be assigned from the app. The last active operations manager cannot be removed.
+- Nobody can change their own role or deactivate themselves. The last active operations manager cannot be removed.
 - Every management action is written to the audit log.
 - Partner documents can be opened by operations managers only (60-second signed URLs on Supabase).
 

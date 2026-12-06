@@ -6,7 +6,6 @@
  */
 
 const SYSTEM_ROLES = Object.freeze({
-  ADMIN: 'ADMIN',
   CENTRAL_OPERATIONS_MANAGER: 'CENTRAL_OPERATIONS_MANAGER',
   KITCHEN_MANAGER: 'KITCHEN_MANAGER',
   KITCHEN_STAFF: 'KITCHEN_STAFF',
@@ -54,20 +53,17 @@ function kitchenCanReceiveOrders(status) {
 }
 
 /** Roles that run user management and kitchen partner approvals in the operations workspace. */
-const MANAGEMENT_ROLES = Object.freeze([SYSTEM_ROLES.ADMIN, SYSTEM_ROLES.CENTRAL_OPERATIONS_MANAGER]);
+const MANAGEMENT_ROLES = Object.freeze([SYSTEM_ROLES.CENTRAL_OPERATIONS_MANAGER]);
 
 /**
  * Checks whether a manager may change another user's role or status.
  * Returns null when allowed, or a human-readable reason when blocked.
  * - Nobody can change their own role or deactivate themselves.
- * - ADMIN accounts and the ADMIN role cannot be managed from the app (least privilege).
  * - At least one active Central Operations Manager must remain.
  */
 function checkUserChange({ actorId, target, nextRole, nextActive, activeOpsManagerCount }) {
   if (!target) return 'User not found.';
   if (actorId === target.id) return 'You cannot change your own role or status.';
-  if (target.role === SYSTEM_ROLES.ADMIN) return 'Administrator accounts cannot be changed here.';
-  if (nextRole === SYSTEM_ROLES.ADMIN) return 'The administrator role cannot be assigned here.';
   const removesOpsManager =
     target.role === SYSTEM_ROLES.CENTRAL_OPERATIONS_MANAGER &&
     target.active &&

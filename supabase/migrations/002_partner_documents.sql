@@ -1,7 +1,7 @@
--- JJKhozatech Cloud Kitchen — Admin module & kitchen partner documents
+-- JJKhozatech Cloud Kitchen — Kitchen partner review & documents
 -- Run after 001_day1_auth_schema.sql (Supabase SQL editor or `supabase db push`).
 
--- 1. Review notes captured by administrators on partner decisions
+-- 1. Review notes captured by operations managers on partner decisions
 ALTER TABLE public.kitchen_partners
   ADD COLUMN IF NOT EXISTS review_notes TEXT;
 
@@ -16,7 +16,7 @@ ALTER TABLE public.kitchen_partners
 
 -- 3. Compliance documents uploaded with a kitchen partner application.
 --    Files live in the private `kitchen-documents` storage bucket; this table holds metadata only.
---    A stored document is NOT proof of validity — an administrator must review it.
+--    A stored document is NOT proof of validity — an operations manager must review it.
 CREATE TABLE IF NOT EXISTS public.kitchen_partner_documents (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   partner_id UUID NOT NULL REFERENCES public.kitchen_partners(id) ON DELETE CASCADE,
@@ -38,7 +38,7 @@ CREATE INDEX IF NOT EXISTS idx_partner_documents_partner_id ON public.kitchen_pa
 
 ALTER TABLE public.kitchen_partner_documents ENABLE ROW LEVEL SECURITY;
 
--- 4. Private storage bucket (served to admins via short-lived signed URLs only)
+-- 4. Private storage bucket (served to operations managers via short-lived signed URLs only)
 INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 VALUES ('kitchen-documents', 'kitchen-documents', FALSE, 10485760,
         ARRAY['application/pdf', 'image/jpeg', 'image/png'])

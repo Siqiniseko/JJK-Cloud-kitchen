@@ -117,20 +117,18 @@ test('ops manage users: create staff, change role, deactivate (revokes session)'
   assert.equal((await call('/api/auth/login', { method: 'POST', body: { email: 'sipho@test.local', password: 'Staff1234' } })).status, 403);
 });
 
-test('nobody can grant ADMIN, and managers cannot change themselves', async () => {
+test('only the six roles can be assigned, and managers cannot change themselves', async () => {
   const token = await opsLogin();
+  const roles = (await call('/api/management/roles', { token })).data.roles;
+  assert.deepEqual(roles.sort(), ['CENTRAL_OPERATIONS_MANAGER', 'CUSTOMER', 'FULFILMENT_OPERATOR', 'KITCHEN_MANAGER', 'KITCHEN_STAFF', 'VIEWER_AUDITOR']);
   const bad = await call('/api/management/users', { method: 'POST', token, body: {
-    fullName: 'Would Be Admin', email: 'wba@test.local', phoneNumber: '0833334445', role: 'ADMIN', password: 'Admin1234',
+    fullName: 'Super User', email: 'super@test.local', phoneNumber: '0833334445', role: 'SUPERUSER', password: 'Super1234',
   } });
   assert.equal(bad.status, 400);
   assert.ok(bad.data.fieldErrors.role);
-  const staff = await call('/api/management/users', { method: 'POST', token, body: {
-    fullName: 'Lerato Staff', email: 'lerato@test.local', phoneNumber: '0833334446', role: 'KITCHEN_STAFF', password: 'Staff1234',
-  } });
-  assert.equal((await call(`/api/management/users/${staff.data.user.id}/role`, { method: 'PATCH', token, body: { role: 'ADMIN' } })).status, 409);
   const me = await call('/api/auth/me', { token });
   assert.equal((await call(`/api/management/users/${me.data.user.id}/status`, { method: 'PATCH', token, body: { active: false } })).status, 409);
-  assert.ok(!(await call('/api/management/roles', { token })).data.roles.includes('ADMIN'));
+  assert.equal((await call(`/api/management/users/${me.data.user.id}/role`, { method: 'PATCH', token, body: { role: 'CUSTOMER' } })).status, 409);
 });
 
 test('viewer/auditor can read the audit log but nothing else', async () => {
@@ -143,10 +141,7 @@ test('viewer/auditor can read the audit log but nothing else', async () => {
   assert.equal((await call('/api/management/users', { token: t })).status, 403);
 });
 
-test('admin console is gone; source files stay blocked', async () => {
-  assert.equal((await fetch(`${base}/dashboard/admin`)).status, 404);
-  assert.equal((await fetch(`${base}/admin.html`)).status, 404);
-  assert.equal((await fetch(`${base}/api/admin/overview`)).status, 404);
+test('workspace is served; source files stay blocked', async () => {
   const page = await fetch(`${base}/app`);
   assert.equal(page.status, 200);
   assert.equal((await fetch(`${base}/server.js`)).status, 404);
