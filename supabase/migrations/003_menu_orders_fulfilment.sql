@@ -1,5 +1,5 @@
 -- JJKhozatech Cloud Kitchen — Menu, orders, payments, fulfilment, quality checks, feedback
--- Run after 002_admin_and_partner_documents.sql.
+-- Run after 002_partner_documents.sql.
 -- Money is stored in integer cents (ZAR) to avoid rounding errors.
 
 -- Customer delivery preferences

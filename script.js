@@ -278,9 +278,9 @@
     if (user.providerLabel === 'Email & Password') {
       var workspaceLink = document.createElement('a');
       workspaceLink.className = 'submit-button';
-      workspaceLink.href = user.role === 'ADMIN' ? '/dashboard/admin' : '/app';
+      workspaceLink.href = '/app';
       workspaceLink.setAttribute('data-testid', 'link-workspace');
-      workspaceLink.textContent = user.role === 'ADMIN' ? 'Open admin dashboard' : 'Open my workspace';
+      workspaceLink.textContent = 'Open my workspace';
       card.appendChild(workspaceLink);
     }
 
@@ -984,7 +984,7 @@
             providerLabel: 'Email & Password',
           };
           form.reset();
-          // Send every role to its workspace: admins to the admin console, everyone else to /app.
+          // Send every role to its workspace.
           showNotice('Welcome back, ' + user.fullName + '. Opening your workspace...', 'success');
           window.location.href = user.dashboardRoute || '/app';
         })

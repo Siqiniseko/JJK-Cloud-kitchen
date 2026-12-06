@@ -2,13 +2,11 @@
 // End-to-end order journey through the REST API (in-memory store).
 process.env.SUPABASE_URL = '';
 process.env.SUPABASE_SERVICE_ROLE_KEY = '';
-process.env.ADMIN_EMAIL = 'root@test.local';
-process.env.ADMIN_PASSWORD = 'RootPass123';
 process.env.DEMO_PASSWORD = 'DemoPass123';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { app, ensureAdminAccount, seedDemoData } = require('../server');
+const { app, seedDemoData } = require('../server');
 
 let server;
 let base;
@@ -36,11 +34,9 @@ async function menuIds() {
 }
 
 test.before(async () => {
-  await ensureAdminAccount();
   await seedDemoData();
   await new Promise((resolve) => { server = app.listen(0, '127.0.0.1', resolve); });
   base = `http://127.0.0.1:${server.address().port}`;
-  await login('admin', 'root@test.local', 'RootPass123');
   await login('ops', 'ops@jjk.demo');
   await login('manager', 'kitchen@jjk.demo');
   await login('staff', 'staff@jjk.demo');
@@ -123,7 +119,7 @@ test('delivery order: menu → kitchen → QC → delivery → completed, fully 
   // Reports and audit trail
   const rep = await call('/api/reports', { as: 'ops' });
   assert.ok(rep.data.sales.totals.revenueCents >= o.totalCents);
-  const audit = await call('/api/admin/audit-logs?action=ORDER_STATUS_CHANGED', { as: 'admin' });
+  const audit = await call('/api/management/audit-logs?action=ORDER_STATUS_CHANGED', { as: 'ops' });
   assert.equal(audit.data.logs.filter((l) => l.targetId === id).length, 4); // accept, prepare, out for delivery, complete
 });
 

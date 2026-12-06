@@ -73,7 +73,7 @@ export const DIRTY_DOZEN_CASES: DirtyDozenCase[] = [
   },
   {
     id: 6,
-    name: 'Shadow field privilege escalation (isAdmin)',
+    name: 'Shadow field privilege escalation (isSuperuser)',
     auth: { uid: 'user_1', email_verified: true },
     operation: 'create',
     path: 'users/user_1',
@@ -82,7 +82,7 @@ export const DIRTY_DOZEN_CASES: DirtyDozenCase[] = [
       displayName: 'Attacker',
       email: 'attacker@example.com',
       provider: 'google.com',
-      isAdmin: true,
+      isSuperuser: true,
       createdAt: 'SERVER_TIMESTAMP',
       updatedAt: 'SERVER_TIMESTAMP',
     },

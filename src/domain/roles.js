@@ -1,12 +1,11 @@
 'use strict';
 
 /**
- * Administration business rules for JJKhozatech Cloud Kitchen.
+ * Role and kitchen partner lifecycle rules for JJKhozatech Cloud Kitchen.
  * Pure functions with no I/O so they can be unit-tested in isolation.
  */
 
 const SYSTEM_ROLES = Object.freeze({
-  ADMIN: 'ADMIN',
   CENTRAL_OPERATIONS_MANAGER: 'CENTRAL_OPERATIONS_MANAGER',
   KITCHEN_MANAGER: 'KITCHEN_MANAGER',
   KITCHEN_STAFF: 'KITCHEN_STAFF',
@@ -53,23 +52,24 @@ function kitchenCanReceiveOrders(status) {
   return status === 'ACTIVE';
 }
 
-/**
- * Checks whether an administrator may change another user's role or status.
- * Returns null when allowed, or a human-readable reason when blocked.
- */
-function checkUserChange({ actorId, target, nextRole, nextActive, activeAdminCount }) {
-  if (!target) return 'User not found.';
-  const isSelf = actorId === target.id;
-  const removesAdmin =
-    target.role === SYSTEM_ROLES.ADMIN &&
-    target.active &&
-    ((nextRole !== undefined && nextRole !== SYSTEM_ROLES.ADMIN) || nextActive === false);
+/** Roles that run user management and kitchen partner approvals in the operations workspace. */
+const MANAGEMENT_ROLES = Object.freeze([SYSTEM_ROLES.CENTRAL_OPERATIONS_MANAGER]);
 
-  if (isSelf && removesAdmin) {
-    return 'You cannot remove your own administrator access.';
-  }
-  if (removesAdmin && activeAdminCount <= 1) {
-    return 'At least one active administrator must remain.';
+/**
+ * Checks whether a manager may change another user's role or status.
+ * Returns null when allowed, or a human-readable reason when blocked.
+ * - Nobody can change their own role or deactivate themselves.
+ * - At least one active Central Operations Manager must remain.
+ */
+function checkUserChange({ actorId, target, nextRole, nextActive, activeOpsManagerCount }) {
+  if (!target) return 'User not found.';
+  if (actorId === target.id) return 'You cannot change your own role or status.';
+  const removesOpsManager =
+    target.role === SYSTEM_ROLES.CENTRAL_OPERATIONS_MANAGER &&
+    target.active &&
+    ((nextRole !== undefined && nextRole !== SYSTEM_ROLES.CENTRAL_OPERATIONS_MANAGER) || nextActive === false);
+  if (removesOpsManager && activeOpsManagerCount <= 1) {
+    return 'At least one active Central Operations Manager must remain.';
   }
   return null;
 }
@@ -85,5 +85,6 @@ module.exports = {
   canTransitionPartner,
   allowedPartnerTransitions,
   kitchenCanReceiveOrders,
+  MANAGEMENT_ROLES,
   checkUserChange,
 };

@@ -13,7 +13,7 @@
   };
   var ROLE_LABEL = {
     CUSTOMER: 'CUSTOMER', KITCHEN_MANAGER: 'KITCHEN', KITCHEN_STAFF: 'KITCHEN', FULFILMENT_OPERATOR: 'FULFILMENT',
-    CENTRAL_OPERATIONS_MANAGER: 'OPERATIONS', ADMIN: 'OPERATIONS', VIEWER_AUDITOR: 'AUDITOR',
+    CENTRAL_OPERATIONS_MANAGER: 'OPERATIONS', VIEWER_AUDITOR: 'AUDITOR',
   };
 
   var state = { me: null, view: null, drawerOrderId: null, seenNew: null };
@@ -41,9 +41,9 @@
     var m = Math.round((Date.now() - new Date(v).getTime()) / 60000);
     return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.round(m / 60) + ' h ago';
   }
-  function pill(s) { return el('span', { className: 'admin-pill', text: STATUS[s] || humanize(s), attrs: { 'data-s': s } }); }
+  function pill(s) { return el('span', { className: 'ui-pill', text: STATUS[s] || humanize(s), attrs: { 'data-s': s } }); }
   function btn(text, onClick, cls) {
-    return el('button', { className: 'admin-btn ' + (cls || ''), text: text, attrs: { type: 'button' }, on: { click: onClick } });
+    return el('button', { className: 'ui-btn ' + (cls || ''), text: text, attrs: { type: 'button' }, on: { click: onClick } });
   }
   function field(label, input) { return el('label', { className: 'ws-field' }, [label, input]); }
   function input(attrs) { return el('input', { attrs: attrs }); }
@@ -58,19 +58,19 @@
     return s;
   }
   function header(kicker, title, sub, right) {
-    return el('header', { className: 'admin-header' + (right ? ' admin-header-row' : '') }, [
-      el('div', {}, [el('p', { className: 'form-kicker', text: kicker }), el('h1', { text: title }), sub ? el('p', { className: 'admin-sub', text: sub }) : null]),
+    return el('header', { className: 'ui-header' + (right ? ' ui-header-row' : '') }, [
+      el('div', {}, [el('p', { className: 'form-kicker', text: kicker }), el('h1', { text: title }), sub ? el('p', { className: 'ui-sub', text: sub }) : null]),
       right || null,
     ]);
   }
   function table(headers, rows, empty) {
-    var t = el('table', { className: 'admin-table' });
+    var t = el('table', { className: 'ui-table' });
     t.appendChild(el('thead', {}, [el('tr', {}, headers.map(function (h) { return el('th', { text: h }); }))]));
     var tb = el('tbody');
     if (!rows.length) tb.appendChild(el('tr', {}, [el('td', { className: 'empty', text: empty || 'Nothing here yet.', attrs: { colspan: String(headers.length) } })]));
     rows.forEach(function (r) { tb.appendChild(r); });
     t.appendChild(tb);
-    return el('div', { className: 'admin-table-wrap' }, [t]);
+    return el('div', { className: 'ui-table-wrap' }, [t]);
   }
   function td(content, cls) {
     var c = el('td', { className: cls });
@@ -115,7 +115,7 @@
     $('[data-gate-link]').hidden = false;
   }
 
-  var isOps = function () { return state.me.role === 'ADMIN' || state.me.role === 'CENTRAL_OPERATIONS_MANAGER'; };
+  var isOps = function () { return state.me.role === 'CENTRAL_OPERATIONS_MANAGER'; };
 
   // ------------------------------------------------------------------ order drawer
   var ACTION_LABEL = {
@@ -131,10 +131,10 @@
 
   function openOrder(id) {
     state.drawerOrderId = id;
-    $('[data-drawer-body]').replaceChildren(el('p', { className: 'admin-muted', text: 'Loading…' }));
+    $('[data-drawer-body]').replaceChildren(el('p', { className: 'ui-muted', text: 'Loading…' }));
     $('[data-drawer]').hidden = false;
     api('/api/orders/' + encodeURIComponent(id)).then(function (d) { renderOrder(d.order); })
-      .catch(function (e) { $('[data-drawer-body]').replaceChildren(el('p', { className: 'admin-form-error', text: e.message })); });
+      .catch(function (e) { $('[data-drawer-body]').replaceChildren(el('p', { className: 'ui-form-error', text: e.message })); });
   }
   function closeDrawer() { $('[data-drawer]').hidden = true; state.drawerOrderId = null; refreshView(); }
 
@@ -159,7 +159,7 @@
     var body = $('[data-drawer-body]');
     var kids = [
       el('h2', { text: 'Order ' + o.orderNumber, attrs: { id: 'drawer-title' } }),
-      el('div', { className: 'admin-actions' }, [pill(o.status), el('span', { className: 'admin-muted', text: humanize(o.fulfilmentMethod) + ' · ' + o.kitchen.name + ' · ' + when(o.createdAt) })]),
+      el('div', { className: 'ui-actions' }, [pill(o.status), el('span', { className: 'ui-muted', text: humanize(o.fulfilmentMethod) + ' · ' + o.kitchen.name + ' · ' + when(o.createdAt) })]),
       progress(o),
     ];
 
@@ -172,7 +172,7 @@
     ].filter(Boolean)))]);
     kids.push(el('h3', { text: 'Items' }), lines);
 
-    var dl = el('dl', { className: 'admin-dl' });
+    var dl = el('dl', { className: 'ui-dl' });
     [['Customer', o.customerName], ['Phone', o.customerPhone], ['Area', o.serviceArea], ['Address', o.deliveryAddress], ['Notes', o.notes],
       ['Payment', o.payment ? humanize(o.payment.status) + ' · ' + o.payment.reference + ' (sandbox)' : null],
       ['Fulfilment', o.fulfilment ? humanize(o.fulfilment.status) + (o.fulfilment.assignedToMe ? ' · assigned to you' : '') : null],
@@ -188,7 +188,7 @@
       kids.push(el('h3', { text: 'Quality checks' }));
       o.qualityChecks.forEach(function (q) {
         kids.push(el('div', { className: 'ws-panel' }, [
-          el('div', { className: 'admin-actions' }, [el('span', { className: 'admin-pill', text: q.passed ? 'Passed' : 'Failed', attrs: { 'data-s': q.passed ? 'COMPLETED' : 'REJECTED' } }), el('span', { className: 'admin-muted', text: when(q.createdAt) })]),
+          el('div', { className: 'ui-actions' }, [el('span', { className: 'ui-pill', text: q.passed ? 'Passed' : 'Failed', attrs: { 'data-s': q.passed ? 'COMPLETED' : 'REJECTED' } }), el('span', { className: 'ui-muted', text: when(q.createdAt) })]),
           q.passed ? null : el('p', { text: 'Problem: ' + q.exceptionNotes + ' · Action: ' + q.correctiveAction }),
         ]));
       });
@@ -205,7 +205,7 @@
 
     if (o.history && o.history.length) {
       kids.push(el('h3', { text: 'Timeline' }), el('ol', { className: 'ws-timeline' }, o.history.slice().reverse().map(function (h) {
-        return el('li', {}, [el('b', { text: STATUS[h.to] || h.to }), el('span', { className: 'admin-muted', text: when(h.at) + ' · ' + humanize(h.role) + (h.note ? ' · ' + h.note : '') })]);
+        return el('li', {}, [el('b', { text: STATUS[h.to] || h.to }), el('span', { className: 'ui-muted', text: when(h.at) + ' · ' + humanize(h.role) + (h.note ? ' · ' + h.note : '') })]);
       })));
     }
     body.replaceChildren.apply(body, kids.filter(Boolean));
@@ -218,7 +218,7 @@
     if (o.canPay) {
       out.push(el('div', { className: 'ws-panel' }, [
         el('p', { className: 'ws-sandbox', text: 'Sandbox payment. No card details are collected or stored.' }),
-        el('div', { className: 'admin-actions' }, [
+        el('div', { className: 'ui-actions' }, [
           btn('Pay ' + money(o.totalCents), function (e) { e.target.disabled = true; api(base + '/payment', { method: 'POST', body: {} }).then(function (d) { afterAction(d, 'Payment confirmed. The kitchen has your order.'); }).catch(fail); }, 'is-primary'),
           btn('Simulate declined card', function () { api(base + '/payment', { method: 'POST', body: { simulateFailure: true } }).then(function (d) { afterAction(d, 'Payment declined (simulated). You can try again.'); }).catch(fail); }),
         ]),
@@ -245,7 +245,7 @@
       var handover = input({ placeholder: 'Name of the person who received the order', maxlength: '80' });
       var needsNote = o.nextActions.some(function (a) { return a === 'REJECTED' || (a === 'REFUND_PENDING' && isOps()); });
       var needsHandover = o.nextActions.indexOf('COMPLETED') >= 0;
-      var row = el('div', { className: 'admin-actions' }, o.nextActions.map(function (to) {
+      var row = el('div', { className: 'ui-actions' }, o.nextActions.map(function (to) {
         return btn(actionLabel(to), function () {
           if (DANGER.indexOf(to) >= 0 && !window.confirm(actionLabel(to) + '?')) return;
           api(base + '/status', { method: 'POST', body: { status: to, note: note.value, handoverTo: handover.value } }).then(function (d) { afterAction(d); })
@@ -325,7 +325,7 @@
       el('div', { className: 'ws-card-items', text: o.items.map(function (i) { return i.quantity + '× ' + i.name; }).join(', ') }),
       el('div', { className: 'ws-card-meta' }, [el('span', { text: humanize(o.fulfilmentMethod) + ' · ' + o.customerName }), el('span', { text: ago(o.createdAt) })]),
     ]);
-    if (quick && quick.length) card.appendChild(el('div', { className: 'admin-actions' }, quick));
+    if (quick && quick.length) card.appendChild(el('div', { className: 'ui-actions' }, quick));
     return card;
   }
 
@@ -347,7 +347,7 @@
 
   function viewOrderFood(main) {
     var areaSel = select([['', 'Loading areas…']], '', { 'aria-label': 'Service area' });
-    var menuWrap = el('div', { className: 'admin-main', attrs: { style: 'padding:0' } });
+    var menuWrap = el('div', { className: 'ui-main', attrs: { style: 'padding:0' } });
     var cartWrap = el('aside', { className: 'ws-cart', attrs: { 'aria-label': 'Your order' } });
     main.replaceChildren(
       header('ORDER', 'What are you craving?', 'Choose your area to see what nearby kitchens are cooking.', field('Service area', areaSel)),
@@ -358,7 +358,7 @@
     function renderMenu() {
       if (!menuData) { menuWrap.replaceChildren(el('p', { className: 'ws-empty', text: 'Choose a service area to see the menu.' })); return; }
       var open = menuData.kitchens.filter(function (k) { return k.acceptingOrders; });
-      var kids = [el('p', { className: 'admin-muted', text: open.length
+      var kids = [el('p', { className: 'ui-muted', text: open.length
         ? open.length + ' kitchen' + (open.length > 1 ? 's' : '') + ' cooking in ' + menuData.serviceArea + ': ' + open.map(function (k) { return k.name; }).join(', ')
         : 'No kitchens in ' + menuData.serviceArea + ' are taking orders right now.' })];
       menuData.categories.forEach(function (c) {
@@ -367,7 +367,7 @@
             el('h3', { text: i.name }), el('p', { text: i.description || '' }),
             i.allergens ? el('p', { className: 'ws-allergens', text: 'Allergens: ' + i.allergens }) : null,
             el('div', { className: 'ws-item-foot' }, [el('span', { className: 'ws-price', text: money(i.priceCents) }),
-              i.available ? btn('Add', function () { addToCart(i); }, 'is-primary') : el('span', { className: 'admin-muted', text: 'Unavailable' })]),
+              i.available ? btn('Add', function () { addToCart(i); }, 'is-primary') : el('span', { className: 'ui-muted', text: 'Unavailable' })]),
           ]);
         }))]));
       });
@@ -402,7 +402,7 @@
       place.disabled = !lines.length || !menuData;
       cartWrap.replaceChildren.apply(cartWrap, [
         el('h2', { text: 'Your order' }),
-        lines.length ? null : el('p', { className: 'admin-muted', text: 'Your cart is empty.' }),
+        lines.length ? null : el('p', { className: 'ui-muted', text: 'Your cart is empty.' }),
       ].concat(lines.map(function (l) {
         return el('div', { className: 'ws-cart-line' }, [
           el('span', { text: l.item.name }), el('span', { text: money(l.item.priceCents * l.qty) }),
@@ -480,8 +480,8 @@
       var p = r[0];
       addr.value = p.defaultAddress || '';
       r[1].areas.forEach(function (a) { var o = el('option', { text: a, attrs: { value: a } }); if (a === p.serviceArea) o.selected = true; areaSel.appendChild(o); });
-      main.appendChild(el('div', { className: 'admin-card', attrs: { style: 'max-width:560px' } }, [
-        el('dl', { className: 'admin-dl' }, [el('dt', { text: 'Name' }), el('dd', { text: p.fullName }), el('dt', { text: 'Email' }), el('dd', { text: p.email }), el('dt', { text: 'Phone' }), el('dd', { text: p.phoneNumber })]),
+      main.appendChild(el('div', { className: 'ui-card', attrs: { style: 'max-width:560px' } }, [
+        el('dl', { className: 'ui-dl' }, [el('dt', { text: 'Name' }), el('dd', { text: p.fullName }), el('dt', { text: 'Email' }), el('dd', { text: p.email }), el('dt', { text: 'Phone' }), el('dd', { text: p.phoneNumber })]),
         field('Preferred service area', areaSel), field('Default delivery address', addr),
         btn('Save details', function () {
           api('/api/me/profile', { method: 'PUT', body: { defaultAddress: addr.value, serviceArea: areaSel.value } }).then(function () {
@@ -525,7 +525,7 @@
   }
 
   function viewKitchens(main) {
-    var wrap = el('div', { className: 'admin-main', attrs: { style: 'padding:0' } });
+    var wrap = el('div', { className: 'ui-main', attrs: { style: 'padding:0' } });
     var title = isOps() || state.me.role === 'VIEWER_AUDITOR' ? 'Kitchens' : 'My kitchen';
     main.replaceChildren(header('KITCHENS', title, 'Operating hours, capacity, menu readiness and staff.'), wrap);
     Promise.all([api('/api/kitchens/mine'), api('/api/menu')]).then(function (r) {
@@ -551,9 +551,9 @@
       });
       return el('label', { className: 'ws-toggle-row' }, [el('span', { text: i.name }), cb]);
     }));
-    return el('section', { className: 'admin-card' }, [
-      el('div', { className: 'admin-actions' }, [el('h2', { text: k.name }), pill(k.status), el('span', { className: 'admin-muted', text: k.serviceArea + ' · ' + k.activeOrders + '/' + k.capacity + ' active orders' })]),
-      el('div', { className: 'admin-grid-2' }, [
+    return el('section', { className: 'ui-card' }, [
+      el('div', { className: 'ui-actions' }, [el('h2', { text: k.name }), pill(k.status), el('span', { className: 'ui-muted', text: k.serviceArea + ' · ' + k.activeOrders + '/' + k.capacity + ' active orders' })]),
+      el('div', { className: 'ui-grid-2' }, [
         el('div', { className: 'ws-panel' }, [
           el('strong', { text: 'Operations' }), field('Operating hours (SAST)', hours), field('Capacity (active orders)', cap),
           k.canManage ? btn('Save', function () {
@@ -566,14 +566,14 @@
             return el('div', { className: 'ws-toggle-row' }, [el('span', { text: s.fullName + ' · ' + s.email }), k.canManage ? btn('Remove', function () {
               api('/api/kitchens/' + k.id + '/staff/' + s.id, { method: 'DELETE' }).then(function () { toast('Staff member removed.'); refreshView(); }).catch(fail);
             }, 'is-danger') : null]);
-          })) : el('p', { className: 'admin-muted', text: 'No staff assigned.' }),
+          })) : el('p', { className: 'ui-muted', text: 'No staff assigned.' }),
           k.canManage ? field('Add Kitchen Staff by email', staffEmail) : null,
           k.canManage ? btn('Add staff', function () {
             api('/api/kitchens/' + k.id + '/staff', { method: 'POST', body: { email: staffEmail.value } }).then(function () { toast('Staff member added.'); refreshView(); }).catch(fail);
           }) : null,
         ].filter(Boolean)),
       ]),
-      el('div', { className: 'ws-panel' }, [el('strong', { text: 'Menu readiness' }), el('p', { className: 'admin-muted', text: 'Untick items this kitchen cannot make right now. Orders needing them go to another kitchen.' }), availability]),
+      el('div', { className: 'ws-panel' }, [el('strong', { text: 'Menu readiness' }), el('p', { className: 'ui-muted', text: 'Untick items this kitchen cannot make right now. Orders needing them go to another kitchen.' }), availability]),
     ]);
   }
 
@@ -592,7 +592,7 @@
         column('My deliveries', mine, function (o) {
           if (o.status === 'QUALITY_CHECKED') return [quickStatus(o, 'OUT_FOR_DELIVERY')];
           if (o.status === 'OUT_FOR_DELIVERY') return [btn('Hand over…', function () { openOrder(o.id); }, 'is-primary')];
-          return [el('span', { className: 'admin-muted', text: 'Waiting for the kitchen' })];
+          return [el('span', { className: 'ui-muted', text: 'Waiting for the kitchen' })];
         }, 'Claim a delivery to start.'),
         column('Collections ready', collections, function (o) { return [btn('Hand over…', function () { openOrder(o.id); }, 'is-primary')]; }, 'No collections waiting.')
       );
@@ -601,16 +601,16 @@
 
   // ------------------------------------------------------------------ operations
   function viewDashboard(main) {
-    var stats = el('div', { className: 'admin-stats' });
+    var stats = el('div', { className: 'ui-stats' });
     var attention = el('div');
-    main.replaceChildren(header('OPERATIONS', 'Operations dashboard', 'Live view of every kitchen and order.'), stats, el('div', { className: 'admin-card' }, [el('h2', { text: 'Needs attention' }), attention]));
+    main.replaceChildren(header('OPERATIONS', 'Operations dashboard', 'Live view of every kitchen and order.'), stats, el('div', { className: 'ui-card' }, [el('h2', { text: 'Needs attention' }), attention]));
     return Promise.all([api('/api/dashboard'), api('/api/orders?status=ACTIVE&sort=oldest')]).then(function (r) {
       var b = r[0].buckets;
       stats.replaceChildren.apply(stats, [
         ['Awaiting payment', b.awaitingPayment], ['Awaiting acceptance', b.awaitingAcceptance, b.awaitingAcceptance > 0], ['In preparation', b.inPreparation],
         ['Ready / out', b.ready], ['Completed', b.completed], ['Exceptions', b.exceptions, b.exceptions > 0],
       ].map(function (s) {
-        return el('div', { className: 'admin-stat' + (s[2] ? ' is-attention' : '') }, [el('p', { className: 'admin-stat-label', text: s[0] }), el('p', { className: 'admin-stat-value', text: s[1] })]);
+        return el('div', { className: 'ui-stat' + (s[2] ? ' is-attention' : '') }, [el('p', { className: 'ui-stat-label', text: s[0] }), el('p', { className: 'ui-stat-value', text: s[1] })]);
       }));
       var needs = r[1].orders.filter(function (o) { return ['PAYMENT_CONFIRMED', 'REJECTED', 'REFUND_PENDING', 'PAYMENT_FAILED'].indexOf(o.status) >= 0; });
       attention.replaceChildren(ordersTable(needs, 'Nothing needs attention right now.'));
@@ -632,7 +632,7 @@
     var sort = select([['newest', 'Newest first'], ['oldest', 'Oldest first'], ['total', 'Highest total']], state.filterSort || 'newest', { 'aria-label': 'Sort' });
     var kitchenSel = select([['', 'All kitchens']], '', { 'aria-label': 'Kitchen' });
     var out = el('div');
-    main.replaceChildren(header('ORDERS', 'All orders', 'Search, filter and open any order.'), el('div', { className: 'admin-filters' }, [search, st, kitchenSel, sort]), out);
+    main.replaceChildren(header('ORDERS', 'All orders', 'Search, filter and open any order.'), el('div', { className: 'ui-filters' }, [search, st, kitchenSel, sort]), out);
     api('/api/kitchens/mine').then(function (d) { d.kitchens.forEach(function (k) { kitchenSel.appendChild(el('option', { text: k.name, attrs: { value: k.id } })); }); }).catch(function () {});
     function load() {
       state.filterStatus = st.value; state.filterSearch = search.value; state.filterSort = sort.value;
@@ -646,7 +646,7 @@
   }
 
   function viewMenu(main) {
-    var wrap = el('div', { className: 'admin-main', attrs: { style: 'padding:0' } });
+    var wrap = el('div', { className: 'ui-main', attrs: { style: 'padding:0' } });
     var canEdit = isOps();
     main.replaceChildren(header('MENU', 'Brand menu', 'One menu for every kitchen. New items start unpublished.', canEdit ? btn('Add menu item', function () { editItem(null); }, 'is-primary') : null), wrap);
     api('/api/menu').then(function (m) {
@@ -655,9 +655,9 @@
       m.categories.forEach(function (c) { catName[c.id] = c.name; });
       var newCat = input({ placeholder: 'New category name', maxlength: '60' });
       wrap.replaceChildren(
-        el('div', { className: 'admin-card' }, [el('h2', { text: 'Categories' }), el('div', { className: 'admin-actions' }, m.categories.map(function (c) {
-          return el('span', { className: 'admin-pill', text: c.name + (c.isActive ? '' : ' (hidden)'), attrs: { 'data-s': c.isActive ? 'ACTIVE' : 'CLOSED' } });
-        })), canEdit ? el('div', { className: 'admin-filters' }, [newCat, btn('Add category', function () {
+        el('div', { className: 'ui-card' }, [el('h2', { text: 'Categories' }), el('div', { className: 'ui-actions' }, m.categories.map(function (c) {
+          return el('span', { className: 'ui-pill', text: c.name + (c.isActive ? '' : ' (hidden)'), attrs: { 'data-s': c.isActive ? 'ACTIVE' : 'CLOSED' } });
+        })), canEdit ? el('div', { className: 'ui-filters' }, [newCat, btn('Add category', function () {
           api('/api/menu/categories', { method: 'POST', body: { name: newCat.value, sortOrder: m.categories.length + 1 } }).then(function () { toast('Category added.'); refreshView(); }).catch(fail);
         })]) : null].filter(Boolean)),
         table(['Item', 'Category', 'Price', 'Allergens', 'Published', 'Available', ''], m.items.map(function (i) {
@@ -703,8 +703,8 @@
   function viewReports(main) {
     var from = input({ type: 'date', 'aria-label': 'From date' });
     var to = input({ type: 'date', 'aria-label': 'To date' });
-    var out = el('div', { className: 'admin-main', attrs: { style: 'padding:0' } });
-    main.replaceChildren(header('REPORTS', 'Sales & performance', 'Paid orders count as sales; refunded and unpaid orders do not.'), el('div', { className: 'admin-filters' }, [field('From', from), field('To', to)]), out);
+    var out = el('div', { className: 'ui-main', attrs: { style: 'padding:0' } });
+    main.replaceChildren(header('REPORTS', 'Sales & performance', 'Paid orders count as sales; refunded and unpaid orders do not.'), el('div', { className: 'ui-filters' }, [field('From', from), field('To', to)]), out);
     function load() {
       api('/api/reports?' + new URLSearchParams({ from: from.value, to: to.value }).toString()).then(function (r) {
         var csv = btn('Download CSV', function () {
@@ -714,18 +714,18 @@
           document.body.appendChild(a); a.click(); a.remove();
         });
         out.replaceChildren(
-          el('div', { className: 'admin-stats' }, [
-            el('div', { className: 'admin-stat' }, [el('p', { className: 'admin-stat-label', text: 'Sales' }), el('p', { className: 'admin-stat-value', text: money(r.sales.totals.revenueCents) })]),
-            el('div', { className: 'admin-stat' }, [el('p', { className: 'admin-stat-label', text: 'Paid orders' }), el('p', { className: 'admin-stat-value', text: r.sales.totals.orders })]),
-            el('div', { className: 'admin-stat' }, [el('p', { className: 'admin-stat-label', text: 'Avg order' }), el('p', { className: 'admin-stat-value', text: r.sales.totals.orders ? money(Math.round(r.sales.totals.revenueCents / r.sales.totals.orders)) : '—' })]),
+          el('div', { className: 'ui-stats' }, [
+            el('div', { className: 'ui-stat' }, [el('p', { className: 'ui-stat-label', text: 'Sales' }), el('p', { className: 'ui-stat-value', text: money(r.sales.totals.revenueCents) })]),
+            el('div', { className: 'ui-stat' }, [el('p', { className: 'ui-stat-label', text: 'Paid orders' }), el('p', { className: 'ui-stat-value', text: r.sales.totals.orders })]),
+            el('div', { className: 'ui-stat' }, [el('p', { className: 'ui-stat-label', text: 'Avg order' }), el('p', { className: 'ui-stat-value', text: r.sales.totals.orders ? money(Math.round(r.sales.totals.revenueCents / r.sales.totals.orders)) : '—' })]),
           ]),
-          el('div', { className: 'admin-card' }, [el('div', { className: 'admin-header-row' }, [el('h2', { text: 'Sales by date and kitchen' }), csv]),
+          el('div', { className: 'ui-card' }, [el('div', { className: 'ui-header-row' }, [el('h2', { text: 'Sales by date and kitchen' }), csv]),
             table(['Date', 'Kitchen', 'Orders', 'Revenue'], r.sales.rows.map(function (x) { return el('tr', {}, [td(x.date), td(x.kitchenName), td(x.orders), td(money(x.revenueCents))]); }), 'No sales in this period.')]),
-          el('div', { className: 'admin-card' }, [el('h2', { text: 'Kitchen performance' }),
+          el('div', { className: 'ui-card' }, [el('h2', { text: 'Kitchen performance' }),
             table(['Kitchen', 'Orders', 'Completed', 'Rejected', 'Exceptions', 'Avg minutes to complete'], r.performance.kitchens.map(function (k) {
               return el('tr', {}, [td(k.kitchenName), td(k.total), td(k.completed), td(k.rejected), td(k.exceptions), td(k.avgMinutesToComplete)]);
             }), 'No orders in this period.')]),
-          el('div', { className: 'admin-card' }, [el('h2', { text: 'Orders by status' }), el('ul', { className: 'admin-breakdown' }, Object.keys(r.performance.byStatus).map(function (s) {
+          el('div', { className: 'ui-card' }, [el('h2', { text: 'Orders by status' }), el('ul', { className: 'ui-breakdown' }, Object.keys(r.performance.byStatus).map(function (s) {
             return el('li', {}, [el('span', { text: STATUS[s] || s }), el('b', { text: r.performance.byStatus[s] })]);
           }))])
         );
@@ -741,10 +741,171 @@
       main.appendChild(table(['Order', 'Rating', 'Type', 'Comment', 'When'], d.feedback.map(function (f) {
         return el('tr', { className: 'is-clickable', on: { click: function () { openOrder(f.orderId); } } }, [
           td(el('strong', { text: f.orderNumber })), td('★'.repeat(f.rating) + '☆'.repeat(5 - f.rating)),
-          td(el('span', { className: 'admin-pill' + (f.isComplaint ? ' pill-alert' : ''), text: f.isComplaint ? 'Complaint' : 'Feedback' })), td(f.comment), td(when(f.createdAt), 'muted'),
+          td(el('span', { className: 'ui-pill' + (f.isComplaint ? ' pill-alert' : ''), text: f.isComplaint ? 'Complaint' : 'Feedback' })), td(f.comment), td(when(f.createdAt), 'muted'),
         ]);
       }), 'No feedback yet.'));
     }).catch(fail);
+  }
+
+  // ------------------------------------------------------------------ management (operations)
+  var DOC_LABELS = {
+    owner_id: 'Owner ID', cipc_certificate: 'CIPC certificate', business_address: 'Proof of business address',
+    bank_proof: 'Bank confirmation', coa_certificate: 'Certificate of acceptability', menu: 'Menu', kitchen_banner: 'Kitchen banner',
+  };
+  var PARTNER_ACTION = { UNDER_REVIEW: 'Start review', APPROVED: 'Approve', ACTIVE: 'Activate', SUSPENDED: 'Suspend', CLOSED: 'Close' };
+
+  function managementMeta() {
+    if (state.mgmtMeta) return Promise.resolve(state.mgmtMeta);
+    return api('/api/management/roles').then(function (m) { state.mgmtMeta = m; return m; });
+  }
+
+  function viewPartners(main) {
+    var search = input({ type: 'search', placeholder: 'Search business, email or area' });
+    var st = select([['', 'All statuses']], '', { 'aria-label': 'Status' });
+    var out = el('div');
+    main.replaceChildren(header('KITCHEN LIFECYCLE', 'Partner applications', 'Applied → Under review → Approved → Active → Suspended / Closed. Only active kitchens receive live orders.'),
+      el('div', { className: 'ui-filters' }, [search, st]), out);
+    function load() {
+      var q = new URLSearchParams({ search: search.value, status: st.value });
+      return api('/api/management/partners?' + q.toString()).then(function (d) {
+        out.replaceChildren(table(['Business', 'Applicant', 'Service area', 'Status', 'Documents', 'Applied'], d.partners.map(function (p) {
+          return el('tr', { className: 'is-clickable', attrs: { tabindex: '0' }, on: { click: function () { openPartner(p.id); }, keydown: function (e) { if (e.key === 'Enter') openPartner(p.id); } } }, [
+            td(el('strong', { text: p.businessName })), td(p.ownerName || p.contactEmail), td(p.serviceArea), td(pill(p.status)), td(p.documentCount + ' / 7', 'muted'), td(when(p.appliedAt), 'muted'),
+          ]);
+        }), 'No kitchen partner applications match.'));
+      }).catch(fail);
+    }
+    managementMeta().then(function (m) { m.partnerStatuses.forEach(function (s) { st.appendChild(el('option', { text: STATUS[s] || humanize(s), attrs: { value: s } })); }); }).catch(fail);
+    var t;
+    search.addEventListener('input', function () { clearTimeout(t); t = setTimeout(load, 250); });
+    st.addEventListener('change', load);
+    return load();
+  }
+
+  function openPartner(id) {
+    state.drawerOrderId = null;
+    $('[data-drawer-body]').replaceChildren(el('p', { className: 'ui-muted', text: 'Loading…' }));
+    $('[data-drawer]').hidden = false;
+    api('/api/management/partners/' + encodeURIComponent(id)).then(function (d) { renderPartner(d.partner); })
+      .catch(function (e) { $('[data-drawer-body]').replaceChildren(el('p', { className: 'ui-form-error', text: e.message })); });
+  }
+
+  function renderPartner(p) {
+    var dl = el('dl', { className: 'ui-dl' });
+    [['Applicant', p.ownerName], ['Email', p.contactEmail], ['Phone', p.contactPhone], ['Service area', p.serviceArea],
+      ['Applied', when(p.appliedAt)], ['Last updated', when(p.updatedAt)], ['Review notes', p.reviewNotes]].forEach(function (r) {
+      dl.appendChild(el('dt', { text: r[0] }));
+      dl.appendChild(el('dd', { text: r[1] || '—' }));
+    });
+    var docs = el('ul', { className: 'ui-docs' }, (p.documents || []).map(function (doc) {
+      return el('li', {}, [el('a', { attrs: { href: '/api/management/partners/' + encodeURIComponent(p.id) + '/documents/' + encodeURIComponent(doc.id), target: '_blank', rel: 'noopener' } },
+        [el('span', { text: DOC_LABELS[doc.documentType] || humanize(doc.documentType) }), el('span', { className: 'ui-muted', text: doc.originalFileName })])]);
+    }));
+    if (!p.documents || !p.documents.length) docs.appendChild(el('li', { className: 'ui-muted', text: 'No documents on file.' }));
+    var notes = textarea({ placeholder: 'Review notes (required when rejecting an application)', maxlength: '500', 'aria-label': 'Review notes' });
+    var actions = el('div', { className: 'ui-actions' }, (p.allowedTransitions || []).map(function (next) {
+      var danger = next === 'CLOSED' || next === 'SUSPENDED';
+      var label = next === 'CLOSED' && p.status === 'APPLIED' ? 'Reject' : PARTNER_ACTION[next] || humanize(next);
+      return btn(label, function () {
+        if (danger && !window.confirm(label + ' ' + p.businessName + '?')) return;
+        api('/api/management/partners/' + encodeURIComponent(p.id) + '/status', { method: 'PATCH', body: { status: next, notes: notes.value } })
+          .then(function (d) { toast(p.businessName + ': ' + d.message); openPartner(p.id); })
+          .catch(fail);
+      }, danger ? 'is-danger' : 'is-primary');
+    }));
+    $('[data-drawer-body]').replaceChildren.apply($('[data-drawer-body]'), [
+      el('h2', { text: p.businessName, attrs: { id: 'drawer-title' } }),
+      el('div', { className: 'ui-actions' }, [pill(p.status)]),
+      dl,
+      el('h3', { text: 'Compliance documents' }),
+      el('p', { className: 'ui-note', text: 'An uploaded document is not proof of validity. Check each document before approving.' }),
+      docs,
+    ].concat(p.allowedTransitions && p.allowedTransitions.length
+      ? [el('h3', { text: 'Decision' }), notes, actions]
+      : [el('p', { className: 'ui-muted', text: 'This partner is closed. No further changes are possible.' })]));
+  }
+
+  function viewUsers(main) {
+    var search = input({ type: 'search', placeholder: 'Search name or email' });
+    var roleSel = select([['', 'All roles']], '', { 'aria-label': 'Role' });
+    var statusSel = select([['', 'Any status'], ['active', 'Active'], ['inactive', 'Inactive']], '', { 'aria-label': 'Status' });
+    var out = el('div');
+    main.replaceChildren(header('ACCESS CONTROL', 'Users & roles', 'Give staff their roles. Changing a role or deactivating someone signs them out everywhere.',
+      btn('Add staff user', openCreateUser, 'is-primary')), el('div', { className: 'ui-filters' }, [search, roleSel, statusSel]), out);
+    var meta;
+    function load() {
+      var q = new URLSearchParams({ search: search.value, role: roleSel.value, status: statusSel.value });
+      return api('/api/management/users?' + q.toString()).then(function (d) {
+        out.replaceChildren(table(['User', 'Phone', 'Role', 'Status', 'Joined', ''], d.users.map(function (u) {
+          var locked = u.id === state.me.id;
+          var roleCell;
+          if (locked) roleCell = el('span', { text: humanize(u.role) + (u.id === state.me.id ? ' (you)' : '') });
+          else {
+            roleCell = select(meta.roles.map(function (r) { return [r, humanize(r)]; }), u.role, { 'aria-label': 'Role for ' + u.email });
+            roleCell.addEventListener('change', function () {
+              if (!window.confirm('Change ' + u.email + ' to ' + humanize(roleCell.value) + '? They will need to sign in again.')) { roleCell.value = u.role; return; }
+              api('/api/management/users/' + encodeURIComponent(u.id) + '/role', { method: 'PATCH', body: { role: roleCell.value } })
+                .then(function (r) { toast(r.message); load(); }).catch(function (e) { roleCell.value = u.role; fail(e); });
+            });
+          }
+          var toggle = btn(u.active ? 'Deactivate' : 'Activate', function () {
+            if (u.active && !window.confirm('Deactivate ' + u.email + '? They will be signed out immediately.')) return;
+            api('/api/management/users/' + encodeURIComponent(u.id) + '/status', { method: 'PATCH', body: { active: !u.active } })
+              .then(function (r) { toast(r.message); load(); }).catch(fail);
+          }, u.active ? 'is-danger' : '');
+          toggle.disabled = locked;
+          return el('tr', {}, [
+            td(el('div', {}, [el('strong', { text: u.fullName }), el('div', { className: 'muted', text: u.email })])),
+            td(u.phoneNumber, 'muted'), td(roleCell),
+            td(el('span', { className: 'ui-pill', text: u.active ? 'Active' : 'Inactive', attrs: { 'data-s': u.active ? 'active' : 'inactive' } })),
+            td(when(u.createdAt), 'muted'), td(toggle),
+          ]);
+        }), 'No users match.'));
+      }).catch(fail);
+    }
+    managementMeta().then(function (m) {
+      meta = m;
+      m.roles.forEach(function (r) { roleSel.appendChild(el('option', { text: humanize(r), attrs: { value: r } })); });
+      var t;
+      search.addEventListener('input', function () { clearTimeout(t); t = setTimeout(load, 250); });
+      [roleSel, statusSel].forEach(function (x) { x.addEventListener('change', load); });
+      load();
+    }).catch(fail);
+
+    function openCreateUser() {
+      var name = input({ maxlength: '80' });
+      var email = input({ type: 'email', maxlength: '254' });
+      var phone = input({ maxlength: '25' });
+      var role = select(meta.roles.filter(function (r) { return r !== 'CUSTOMER'; }).map(function (r) { return [r, humanize(r)]; }), 'KITCHEN_STAFF');
+      var pw = input({ type: 'password', minlength: '8', maxlength: '128', autocomplete: 'new-password' });
+      state.drawerOrderId = null;
+      $('[data-drawer-body]').replaceChildren(
+        el('h2', { text: 'Add staff user', attrs: { id: 'drawer-title' } }),
+        field('Full name', name), field('Email', email), field('Phone', phone), field('Role', role), field('Temporary password', pw),
+        btn('Create user', function () {
+          api('/api/management/users', { method: 'POST', body: { fullName: name.value, email: email.value, phoneNumber: phone.value, role: role.value, password: pw.value } })
+            .then(function (d) { toast('Created ' + d.user.email + ' as ' + humanize(d.user.role) + '.'); closeDrawer(); })
+            .catch(function (e) { toast(e.message + (e.details && e.details.length ? ' ' + e.details.join(' ') : ''), true); });
+        }, 'is-primary')
+      );
+      $('[data-drawer]').hidden = false;
+    }
+  }
+
+  function viewAudit(main) {
+    var action = input({ type: 'search', placeholder: 'Filter by action, e.g. LOGIN_FAILED' });
+    var out = el('div');
+    main.replaceChildren(header('TRACEABILITY', 'Audit log', 'Who did what, and when.'), el('div', { className: 'ui-filters' }, [action]), out);
+    function load() {
+      return api('/api/management/audit-logs?limit=200' + (action.value.trim() ? '&action=' + encodeURIComponent(action.value.trim()) : '')).then(function (d) {
+        out.replaceChildren(table(['When', 'Action', 'Details', 'Actor', 'Target'], d.logs.map(function (l) {
+          return el('tr', {}, [td(when(l.createdAt), 'muted'), td(el('span', { className: 'mono', text: l.action })), td(l.details), td(l.actorId, 'mono muted'), td(l.targetId, 'mono muted')]);
+        }), 'No audit events match.'));
+      }).catch(fail);
+    }
+    var t;
+    action.addEventListener('input', function () { clearTimeout(t); t = setTimeout(load, 300); });
+    return load();
   }
 
   // ------------------------------------------------------------------ shell
@@ -760,15 +921,17 @@
     menu: { label: 'Menu', render: viewMenu },
     reports: { label: 'Reports', render: viewReports },
     feedback: { label: 'Feedback', render: viewFeedback },
+    partners: { label: 'Partner applications', render: viewPartners },
+    users: { label: 'Users & roles', render: viewUsers },
+    audit: { label: 'Audit log', render: viewAudit },
   };
   var ROLE_VIEWS = {
     CUSTOMER: ['order', 'myorders', 'profile'],
     KITCHEN_MANAGER: ['board', 'kitchen', 'reports'],
     KITCHEN_STAFF: ['board', 'kitchen'],
     FULFILMENT_OPERATOR: ['deliveries'],
-    CENTRAL_OPERATIONS_MANAGER: ['dashboard', 'orders', 'menu', 'kitchen', 'reports', 'feedback'],
-    ADMIN: ['dashboard', 'orders', 'menu', 'kitchen', 'reports', 'feedback'],
-    VIEWER_AUDITOR: ['dashboard', 'orders', 'menu', 'reports', 'feedback'],
+    CENTRAL_OPERATIONS_MANAGER: ['dashboard', 'orders', 'partners', 'kitchen', 'menu', 'users', 'reports', 'feedback', 'audit'],
+    VIEWER_AUDITOR: ['dashboard', 'orders', 'menu', 'reports', 'feedback', 'audit'],
   };
 
   function show(view) {
@@ -796,10 +959,9 @@
         $('[data-role-caption]').textContent = ROLE_LABEL[d.user.role];
         $('[data-me-name]').textContent = d.user.fullName;
         $('[data-me-email]').textContent = d.user.email + ' · ' + humanize(d.user.role);
-        $('[data-admin-link]').hidden = d.user.role !== 'ADMIN';
         var nav = $('[data-nav]');
         ROLE_VIEWS[d.user.role].forEach(function (v) {
-          var label = v === 'kitchen' && (d.user.role === 'CENTRAL_OPERATIONS_MANAGER' || d.user.role === 'ADMIN') ? 'Kitchens' : VIEWS[v].label;
+          var label = v === 'kitchen' && d.user.role === 'CENTRAL_OPERATIONS_MANAGER' ? 'Kitchens' : VIEWS[v].label;
           nav.appendChild(el('button', { text: label, attrs: { type: 'button', 'data-view': v }, on: { click: function () { show(v); } } }));
         });
         $('[data-gate]').hidden = true;

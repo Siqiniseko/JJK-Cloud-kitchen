@@ -2,14 +2,15 @@
 
 const express = require('express');
 const bcrypt = require('bcryptjs');
-const rules = require('../admin/rules');
+const rules = require('../domain/roles');
 
 const { SYSTEM_ROLES } = rules;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * Admin API (mounted at /api/admin). Every route requires an authenticated ADMIN,
- * except the read-only audit log which VIEWER_AUDITOR may also read.
+ * Management API (mounted at /api/management): users and roles, kitchen partner approvals
+ * and the audit log. Run by Central Operations Managers from the
+ * operations workspace. VIEWER_AUDITOR may read the audit log only.
  *
  * @param {object} deps
  * @param {object} deps.repo                 data repository
@@ -18,10 +19,10 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
  * @param {Function} deps.toUserDto          user → public DTO mapper
  * @param {object} deps.validators           { email, phone, password } validators
  */
-function createAdminRouter({ repo, requireRole, verifyCsrf, toUserDto, validators }) {
+function createManagementRouter({ repo, requireRole, verifyCsrf, toUserDto, validators }) {
   const router = express.Router();
-  const adminOnly = requireRole(SYSTEM_ROLES.ADMIN);
-  const auditReaders = requireRole(SYSTEM_ROLES.ADMIN, SYSTEM_ROLES.VIEWER_AUDITOR);
+  const managers = requireRole(...rules.MANAGEMENT_ROLES);
+  const auditReaders = requireRole(...rules.MANAGEMENT_ROLES, SYSTEM_ROLES.VIEWER_AUDITOR);
 
   const wrap = (label, handler) => async (req, res) => {
     try {
@@ -37,21 +38,13 @@ function createAdminRouter({ repo, requireRole, verifyCsrf, toUserDto, validator
   const actorId = (req) => req.authSession.user.id;
   const str = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
-  router.get('/overview', adminOnly, wrap('Load admin overview', async (_req, res) => {
-    const [stats, recent] = await Promise.all([
-      repo.getAdminStats(),
-      repo.listAuditLogs({ limit: 10 }),
-    ]);
-    res.json({ ...stats, recentAuditEvents: recent });
-  }));
-
-  router.get('/roles', adminOnly, (_req, res) => {
+  router.get('/roles', managers, (_req, res) => {
     res.json({ roles: rules.ROLE_NAMES, partnerStatuses: rules.PARTNER_STATUSES, partnerTransitions: rules.PARTNER_TRANSITIONS });
   });
 
   // ---- Users ---------------------------------------------------------------
 
-  router.get('/users', adminOnly, wrap('Load users', async (req, res) => {
+  router.get('/users', managers, wrap('Load users', async (req, res) => {
     const role = str(req.query.role, 50);
     const status = str(req.query.status, 10);
     if (role && !rules.isValidRole(role)) {
@@ -65,7 +58,7 @@ function createAdminRouter({ repo, requireRole, verifyCsrf, toUserDto, validator
     return res.json({ users: users.map(toUserDto) });
   }));
 
-  router.post('/users', adminOnly, verifyCsrf, wrap('Create user', async (req, res) => {
+  router.post('/users', managers, verifyCsrf, wrap('Create user', async (req, res) => {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     const fullName = str(body.fullName, 120);
     const email = str(body.email, 260).toLowerCase();
@@ -97,7 +90,7 @@ function createAdminRouter({ repo, requireRole, verifyCsrf, toUserDto, validator
       }
       throw err;
     }
-    await repo.recordAudit(actorId(req), 'ADMIN_USER_CREATED', user.id, `Created ${role} account for ${email}`);
+    await repo.recordAudit(actorId(req), 'USER_CREATED', user.id, `Created ${role} account for ${email}`);
     return res.status(201).json({ message: 'User created.', user: toUserDto(user) });
   }));
 
@@ -105,8 +98,8 @@ function createAdminRouter({ repo, requireRole, verifyCsrf, toUserDto, validator
     const { id } = req.params;
     if (!UUID_PATTERN.test(id)) return res.status(404).json({ error: 'User not found.' });
     const target = await repo.findUserById(id);
-    const activeAdminCount = await repo.countActiveUsersWithRole(SYSTEM_ROLES.ADMIN);
-    const blocked = rules.checkUserChange({ actorId: actorId(req), target, nextRole, nextActive, activeAdminCount });
+    const activeOpsManagerCount = await repo.countActiveUsersWithRole(SYSTEM_ROLES.CENTRAL_OPERATIONS_MANAGER);
+    const blocked = rules.checkUserChange({ actorId: actorId(req), target, nextRole, nextActive, activeOpsManagerCount });
     if (blocked) {
       return res.status(target ? 409 : 404).json({ error: blocked });
     }
@@ -114,7 +107,7 @@ function createAdminRouter({ repo, requireRole, verifyCsrf, toUserDto, validator
     if (nextRole !== undefined) {
       if (nextRole === target.role) return res.json({ message: 'No change.', user: toUserDto(target) });
       const updated = await repo.updateUserRole(id, nextRole);
-      await repo.recordAudit(actorId(req), 'ADMIN_ROLE_CHANGED', id, `Role ${target.role} → ${nextRole} for ${target.email}`);
+      await repo.recordAudit(actorId(req), 'ROLE_CHANGED', id, `Role ${target.role} → ${nextRole} for ${target.email}`);
       return res.json({ message: 'Role updated.', user: toUserDto(updated) });
     }
 
@@ -122,20 +115,20 @@ function createAdminRouter({ repo, requireRole, verifyCsrf, toUserDto, validator
     const updated = await repo.setUserActive(id, nextActive);
     await repo.recordAudit(
       actorId(req),
-      nextActive ? 'ADMIN_USER_ACTIVATED' : 'ADMIN_USER_DEACTIVATED',
+      nextActive ? 'USER_ACTIVATED' : 'USER_DEACTIVATED',
       id,
       `${nextActive ? 'Activated' : 'Deactivated'} ${target.email}`
     );
     return res.json({ message: nextActive ? 'User activated.' : 'User deactivated and signed out.', user: toUserDto(updated) });
   }
 
-  router.patch('/users/:id/role', adminOnly, verifyCsrf, wrap('Update role', async (req, res) => {
+  router.patch('/users/:id/role', managers, verifyCsrf, wrap('Update role', async (req, res) => {
     const role = str(req.body && req.body.role, 50);
     if (!rules.isValidRole(role)) return res.status(400).json({ error: 'Choose a valid role.' });
     return applyUserChange(req, res, { nextRole: role });
   }));
 
-  router.patch('/users/:id/status', adminOnly, verifyCsrf, wrap('Update user status', async (req, res) => {
+  router.patch('/users/:id/status', managers, verifyCsrf, wrap('Update user status', async (req, res) => {
     const active = req.body && req.body.active;
     if (typeof active !== 'boolean') return res.status(400).json({ error: '`active` must be true or false.' });
     return applyUserChange(req, res, { nextActive: active });
@@ -143,7 +136,7 @@ function createAdminRouter({ repo, requireRole, verifyCsrf, toUserDto, validator
 
   // ---- Kitchen partner applications ---------------------------------------------
 
-  router.get('/partners', adminOnly, wrap('Load kitchen partners', async (req, res) => {
+  router.get('/partners', managers, wrap('Load kitchen partners', async (req, res) => {
     const status = str(req.query.status, 30);
     if (status && !rules.isValidPartnerStatus(status)) {
       return res.status(400).json({ error: 'Unknown status filter.' });
@@ -154,14 +147,14 @@ function createAdminRouter({ repo, requireRole, verifyCsrf, toUserDto, validator
     });
   }));
 
-  router.get('/partners/:id', adminOnly, wrap('Load kitchen partner', async (req, res) => {
+  router.get('/partners/:id', managers, wrap('Load kitchen partner', async (req, res) => {
     if (!UUID_PATTERN.test(req.params.id)) return res.status(404).json({ error: 'Kitchen partner not found.' });
     const partner = await repo.getPartner(req.params.id);
     if (!partner) return res.status(404).json({ error: 'Kitchen partner not found.' });
     return res.json({ partner: { ...partner, allowedTransitions: rules.allowedPartnerTransitions(partner.status) } });
   }));
 
-  router.patch('/partners/:id/status', adminOnly, verifyCsrf, wrap('Update kitchen partner', async (req, res) => {
+  router.patch('/partners/:id/status', managers, verifyCsrf, wrap('Update kitchen partner', async (req, res) => {
     const { id } = req.params;
     if (!UUID_PATTERN.test(id)) return res.status(404).json({ error: 'Kitchen partner not found.' });
     const nextStatus = str(req.body && req.body.status, 30);
@@ -183,7 +176,7 @@ function createAdminRouter({ repo, requireRole, verifyCsrf, toUserDto, validator
     const updated = await repo.updatePartnerStatus(id, nextStatus, notes || undefined);
     await repo.recordAudit(
       actorId(req),
-      'ADMIN_PARTNER_STATUS',
+      'PARTNER_STATUS_CHANGED',
       id,
       `${partner.businessName}: ${partner.status} → ${nextStatus}${notes ? ` (${notes})` : ''}`
     );
@@ -193,7 +186,7 @@ function createAdminRouter({ repo, requireRole, verifyCsrf, toUserDto, validator
       const owner = await repo.findUserById(partner.userId);
       if (owner && owner.role === SYSTEM_ROLES.CUSTOMER) {
         await repo.updateUserRole(owner.id, SYSTEM_ROLES.KITCHEN_MANAGER);
-        await repo.recordAudit(actorId(req), 'ADMIN_ROLE_CHANGED', owner.id, `Role CUSTOMER → KITCHEN_MANAGER for ${owner.email} (partner approved)`);
+        await repo.recordAudit(actorId(req), 'ROLE_CHANGED', owner.id, `Role CUSTOMER → KITCHEN_MANAGER for ${owner.email} (partner approved)`);
       }
     }
 
@@ -203,12 +196,12 @@ function createAdminRouter({ repo, requireRole, verifyCsrf, toUserDto, validator
     });
   }));
 
-  router.get('/partners/:id/documents/:docId', adminOnly, wrap('Open document', async (req, res) => {
+  router.get('/partners/:id/documents/:docId', managers, wrap('Open document', async (req, res) => {
     const { id, docId } = req.params;
     if (!UUID_PATTERN.test(id) || !UUID_PATTERN.test(docId)) return res.status(404).json({ error: 'Document not found.' });
     const doc = await repo.getPartnerDocument(id, docId);
     if (!doc) return res.status(404).json({ error: 'Document not found.' });
-    await repo.recordAudit(actorId(req), 'ADMIN_DOCUMENT_VIEWED', docId, `Viewed document ${doc.fileName}`);
+    await repo.recordAudit(actorId(req), 'PARTNER_DOCUMENT_VIEWED', docId, `Viewed document ${doc.fileName}`);
     if (doc.signedUrl) return res.redirect(302, doc.signedUrl);
     res.setHeader('Content-Type', doc.mimeType);
     res.setHeader('Content-Disposition', `inline; filename="${String(doc.fileName).replace(/["\r\n]/g, '_')}"`);
@@ -228,4 +221,4 @@ function createAdminRouter({ repo, requireRole, verifyCsrf, toUserDto, validator
   return router;
 }
 
-module.exports = { createAdminRouter };
+module.exports = { createManagementRouter };

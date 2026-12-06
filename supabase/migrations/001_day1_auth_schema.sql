@@ -3,12 +3,11 @@
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
--- 1. Roles (7 system roles)
+-- 1. Roles (6 system roles)
 CREATE TABLE IF NOT EXISTS public.roles (
   id SERIAL PRIMARY KEY,
   name VARCHAR(50) NOT NULL UNIQUE CHECK (
     name IN (
-      'ADMIN',
       'CENTRAL_OPERATIONS_MANAGER',
       'KITCHEN_MANAGER',
       'KITCHEN_STAFF',
@@ -22,8 +21,7 @@ CREATE TABLE IF NOT EXISTS public.roles (
 );
 
 INSERT INTO public.roles (name, description) VALUES
-  ('ADMIN', 'System administrator with full governance, approvals, and user management access'),
-  ('CENTRAL_OPERATIONS_MANAGER', 'Monitors all partner kitchens, orders, and operational exceptions'),
+  ('CENTRAL_OPERATIONS_MANAGER', 'Manages users and roles, approves kitchen partners, and monitors all kitchens, orders and exceptions'),
   ('KITCHEN_MANAGER', 'Manages partner kitchen profile, menu items, availability, and order acceptance'),
   ('KITCHEN_STAFF', 'Prepares accepted orders and completes quality checks'),
   ('CUSTOMER', 'Registers, browses approved kitchens, places and tracks orders'),

@@ -15,8 +15,8 @@ const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const repo = require('./src/db/repository');
-const { SYSTEM_ROLES } = require('./src/admin/rules');
-const { createAdminRouter } = require('./src/routes/admin');
+const { SYSTEM_ROLES } = require('./src/domain/roles');
+const { createManagementRouter } = require('./src/routes/management');
 const { createAppRouter } = require('./src/routes/app');
 const { createOrderingService } = require('./src/services/ordering');
 const { seedDemo } = require('./src/db/seed');
@@ -95,9 +95,8 @@ const SESSION_COOKIE_NAME = 'jjk_session';
 const RESET_CODE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const RESET_MAX_ATTEMPTS = 5;
 
-// Admins get the admin console; every other role gets the role-aware workspace at /app.
+// Every role uses the role-aware workspace at /app.
 const ROLE_DASHBOARD_ROUTES = Object.freeze({
-  ADMIN: '/dashboard/admin',
   CENTRAL_OPERATIONS_MANAGER: '/app',
   KITCHEN_MANAGER: '/app',
   KITCHEN_STAFF: '/app',
@@ -701,10 +700,10 @@ app.get('/api/auth/me', requireAuth, (req, res) => {
   });
 });
 
-// /api/admin/* — Administrator module (users, roles, partner approvals, audit log)
+// /api/management/* — users & roles, kitchen partner approvals, audit log (operations managers)
 app.use(
-  '/api/admin',
-  createAdminRouter({
+  '/api/management',
+  createManagementRouter({
     repo,
     requireRole,
     verifyCsrf: verifyCsrfForMutation,
@@ -716,7 +715,7 @@ app.use(
     },
   })
 );
-app.use('/api/admin', (_req, res) => res.status(404).json({ error: 'Not found.' }));
+app.use('/api/management', (_req, res) => res.status(404).json({ error: 'Not found.' }));
 
 // /api/* — Catalogue, menu, orders, payments, quality, fulfilment, kitchens, reports
 app.use(
@@ -773,67 +772,40 @@ app.get(['/', '/signin.html'], (_req, res) => {
   res.sendFile(path.join(__dirname, 'index.html'));
 });
 
-// Admin dashboard page. The page is public HTML; every piece of data it shows
-// comes from /api/admin/*, which enforces the ADMIN role server-side.
-app.get(['/dashboard/admin', '/dashboard/admin/'], (_req, res) => {
-  res.sendFile(path.join(__dirname, 'admin.html'));
-});
-
 // Role-aware workspace (customer ordering, kitchen, fulfilment, operations, auditor).
 app.get(['/app', '/app/'], (_req, res) => {
   res.sendFile(path.join(__dirname, 'app.html'));
 });
 
 /**
- * Ensure an administrator account exists.
- * - ADMIN_EMAIL + ADMIN_PASSWORD set: create that admin, or promote/reactivate the existing account.
- * - Not set, in-memory mode only: create a demo admin with a random password printed to the console.
+ * Ensure a Central Operations Manager exists, so someone can approve kitchen partners
+ * and manage staff roles. Set OPS_EMAIL + OPS_PASSWORD to create that account, or to
+ * promote/reactivate an existing one. (In demo mode ops@jjk.demo is seeded instead.)
  */
-async function ensureAdminAccount() {
-  const envEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
-  const envPassword = process.env.ADMIN_PASSWORD || '';
-  const envName = (process.env.ADMIN_NAME || 'Platform Administrator').trim().slice(0, 80);
-  const envPhone = (process.env.ADMIN_PHONE || '+27 10 000 0000').trim();
+async function ensureOpsManagerAccount() {
+  const envEmail = (process.env.OPS_EMAIL || '').trim().toLowerCase();
+  const envPassword = process.env.OPS_PASSWORD || '';
+  if (!envEmail || !envPassword) return;
+  const envName = (process.env.OPS_NAME || 'Operations Manager').trim().slice(0, 80);
+  const envPhone = (process.env.OPS_PHONE || '+27 10 000 0000').trim();
+  if (!EMAIL_PATTERN.test(envEmail)) throw new Error('OPS_EMAIL is not a valid email address.');
+  const pwErr = passwordError(envPassword);
+  if (pwErr) throw new Error(`OPS_PASSWORD is too weak: ${pwErr}`);
 
-  if (envEmail && envPassword) {
-    if (!EMAIL_PATTERN.test(envEmail)) throw new Error('ADMIN_EMAIL is not a valid email address.');
-    const pwErr = passwordError(envPassword);
-    if (pwErr) throw new Error(`ADMIN_PASSWORD is too weak: ${pwErr}`);
-    const existing = await repo.findUserByEmail(envEmail);
-    if (!existing) {
-      const passwordHash = await bcrypt.hash(envPassword, 12);
-      const admin = await repo.createCustomerUser({
-        fullName: envName, email: envEmail, phoneNumber: envPhone, passwordHash, role: SYSTEM_ROLES.ADMIN,
-      });
-      await repo.recordAudit('system', 'ADMIN_BOOTSTRAP', admin.id, `Administrator ${envEmail} created from environment`);
-      console.log(`Administrator account created: ${envEmail}`);
-    } else {
-      if (existing.role !== SYSTEM_ROLES.ADMIN) {
-        await repo.updateUserRole(existing.id, SYSTEM_ROLES.ADMIN);
-        await repo.recordAudit('system', 'ADMIN_BOOTSTRAP', existing.id, `${envEmail} promoted to ADMIN from environment`);
-      }
-      if (!existing.active) await repo.setUserActive(existing.id, true);
-    }
+  const role = SYSTEM_ROLES.CENTRAL_OPERATIONS_MANAGER;
+  const existing = await repo.findUserByEmail(envEmail);
+  if (!existing) {
+    const passwordHash = await bcrypt.hash(envPassword, 12);
+    const user = await repo.createCustomerUser({ fullName: envName, email: envEmail, phoneNumber: envPhone, passwordHash, role });
+    await repo.recordAudit('system', 'OPS_MANAGER_BOOTSTRAP', user.id, `Operations manager ${envEmail} created from environment`);
+    console.log(`Operations manager account created: ${envEmail}`);
     return;
   }
-
-  if (!repo.isSupabaseConfigured()) {
-    const email = 'admin@jjkhozatech.local';
-    if (await repo.findUserByEmail(email)) return;
-    const password = `Admin-${crypto.randomBytes(6).toString('hex')}1`;
-    const passwordHash = await bcrypt.hash(password, 12);
-    await repo.createCustomerUser({
-      fullName: 'Demo Administrator', email, phoneNumber: envPhone, passwordHash, role: SYSTEM_ROLES.ADMIN,
-    });
-    console.log('──────────────────────────────────────────────────────────');
-    console.log(' Demo admin (in-memory mode, resets on restart):');
-    console.log(`   email:    ${email}`);
-    console.log(`   password: ${password}`);
-    console.log(' Set ADMIN_EMAIL / ADMIN_PASSWORD to choose your own.');
-    console.log('──────────────────────────────────────────────────────────');
-  } else {
-    console.warn('No ADMIN_EMAIL / ADMIN_PASSWORD set — no administrator was bootstrapped.');
+  if (existing.role !== role) {
+    await repo.updateUserRole(existing.id, role);
+    await repo.recordAudit('system', 'OPS_MANAGER_BOOTSTRAP', existing.id, `${envEmail} promoted to ${role} from environment`);
   }
+  if (!existing.active) await repo.setUserActive(existing.id, true);
 }
 
 /** In-memory mode only: starter menu, demo staff accounts and one active kitchen (DEMO_SEED=false to skip). */
@@ -848,9 +820,9 @@ async function seedDemoData() {
 }
 
 if (require.main === module) {
-  ensureAdminAccount()
+  ensureOpsManagerAccount()
     .then(seedDemoData)
-    .catch((err) => console.error('Admin bootstrap failed:', err instanceof Error ? err.message : err))
+    .catch((err) => console.error('Startup bootstrap failed:', err instanceof Error ? err.message : err))
     .finally(() => {
       app.listen(PORT, HOST, () => {
         const dbMode = repo.isSupabaseConfigured()
@@ -861,4 +833,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { app, ensureAdminAccount, seedDemoData };
+module.exports = { app, ensureOpsManagerAccount, seedDemoData };
