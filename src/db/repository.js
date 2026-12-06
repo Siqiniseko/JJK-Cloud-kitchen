@@ -1,29 +1,6 @@
 const crypto = require('crypto');
-const { createClient } = require('@supabase/supabase-js');
-
-function isValidHttpsUrl(value) {
-  if (!value || typeof value !== 'string') return false;
-  try {
-    const parsed = new URL(value.trim());
-    return parsed.protocol === 'https:';
-  } catch {
-    return false;
-  }
-}
-
-const supabaseUrl = (process.env.SUPABASE_URL || '').trim();
-const supabaseServiceKey = (
-  process.env.SUPABASE_SERVICE_ROLE_KEY ||
-  process.env.SUPABASE_SECRET_KEY ||
-  ''
-).trim();
-const useSupabase = isValidHttpsUrl(supabaseUrl) && supabaseServiceKey.length > 20;
-
-const supabase = useSupabase
-  ? createClient(supabaseUrl, supabaseServiceKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    })
-  : null;
+const { supabase } = require('./client');
+const store = require('./store');
 
 let cachedCustomerRoleId = null;
 
@@ -280,6 +257,15 @@ const repository = {
         partnerApplication.ownerName = fullName;
         partnerApplication.updatedAt = now;
         memPartnersById.set(partnerApplication.id, partnerApplication);
+        await store.insert('kitchens', {
+          partner_id: partnerApplication.id,
+          name: kitchenName,
+          location: serviceArea,
+          service_area: serviceArea,
+          operating_hours: null,
+          capacity: 20,
+          status: 'APPLIED',
+        });
       }
       memUsersByEmail.set(email, user);
       memUsersById.set(user.id, user);
@@ -621,6 +607,7 @@ async saveKitchenPartnerDocuments(partnerId, files) {
       if (!user) return;
       if (user.partnerApplication) {
         memPartnersById.delete(user.partnerApplication.id);
+        await store.remove('kitchens', { partner_id: user.partnerApplication.id });
         memDocumentsByPartner.delete(user.partnerApplication.id);
       }
       memUsersById.delete(userId);
@@ -668,6 +655,15 @@ async saveKitchenPartnerDocuments(partnerId, files) {
       delete mapped.tokenVersion;
       return mapped;
     });
+  },
+
+  async listPartnerIdsForUser(userId) {
+    if (!supabase) {
+      return Array.from(memPartnersById.values()).filter((p) => p.userId === userId).map((p) => p.id);
+    }
+    const { data, error } = await supabase.from('kitchen_partners').select('id').eq('user_id', userId);
+    if (error) throw new Error('Failed to load kitchen partner links.', { cause: error });
+    return (data || []).map((r) => r.id);
   },
 
   async countActiveUsersWithRole(roleName) {
@@ -740,8 +736,12 @@ async saveKitchenPartnerDocuments(partnerId, files) {
         );
       }
       partners.sort((a, b) => String(b.appliedAt).localeCompare(String(a.appliedAt)));
+      const kitchens = await store.list('kitchens');
       return partners.map((p) => ({
         ...p,
+        kitchens: kitchens
+          .filter((k) => k.partner_id === p.id)
+          .map((k) => ({ id: k.id, name: k.name, serviceArea: k.service_area, status: k.status })),
         documentCount: (memDocumentsByPartner.get(p.id) || []).length,
       }));
     }
@@ -770,7 +770,9 @@ async saveKitchenPartnerDocuments(partnerId, files) {
       const partner = memPartnersById.get(partnerId);
       if (!partner) return null;
       const documents = (memDocumentsByPartner.get(partnerId) || []).map(({ buffer: _b, ...meta }) => meta);
-      return { ...partner, documents };
+      const kitchens = (await store.list('kitchens', { match: { partner_id: partnerId } }))
+        .map((k) => ({ id: k.id, name: k.name, serviceArea: k.service_area, status: k.status }));
+      return { ...partner, kitchens, documents };
     }
     const { data, error } = await supabase
       .from('kitchen_partners')
@@ -808,6 +810,7 @@ async saveKitchenPartnerDocuments(partnerId, files) {
       const partner = memPartnersById.get(partnerId);
       if (!partner) return null;
       partner.status = status;
+      await store.update('kitchens', { partner_id: partnerId }, { status });
       partner.updatedAt = now;
       if (reviewNotes !== undefined) partner.reviewNotes = reviewNotes || null;
       return partner;

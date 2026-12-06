@@ -17,6 +17,9 @@ const jwt = require('jsonwebtoken');
 const repo = require('./src/db/repository');
 const { SYSTEM_ROLES } = require('./src/admin/rules');
 const { createAdminRouter } = require('./src/routes/admin');
+const { createAppRouter } = require('./src/routes/app');
+const { createOrderingService } = require('./src/services/ordering');
+const { seedDemo } = require('./src/db/seed');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -92,14 +95,15 @@ const SESSION_COOKIE_NAME = 'jjk_session';
 const RESET_CODE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const RESET_MAX_ATTEMPTS = 5;
 
+// Admins get the admin console; every other role gets the role-aware workspace at /app.
 const ROLE_DASHBOARD_ROUTES = Object.freeze({
   ADMIN: '/dashboard/admin',
-  CENTRAL_OPERATIONS_MANAGER: '/dashboard/operations',
-  KITCHEN_MANAGER: '/dashboard/kitchen-manager',
-  KITCHEN_STAFF: '/dashboard/kitchen-staff',
-  CUSTOMER: '/dashboard/customer',
-  FULFILMENT_OPERATOR: '/dashboard/fulfilment',
-  VIEWER_AUDITOR: '/dashboard/auditor',
+  CENTRAL_OPERATIONS_MANAGER: '/app',
+  KITCHEN_MANAGER: '/app',
+  KITCHEN_STAFF: '/app',
+  CUSTOMER: '/app',
+  FULFILMENT_OPERATOR: '/app',
+  VIEWER_AUDITOR: '/app',
 });
 
 const revokedTokens = new Map(); // jti -> expiryMs
@@ -714,6 +718,17 @@ app.use(
 );
 app.use('/api/admin', (_req, res) => res.status(404).json({ error: 'Not found.' }));
 
+// /api/* — Catalogue, menu, orders, payments, quality, fulfilment, kitchens, reports
+app.use(
+  '/api',
+  createAppRouter({
+    service: createOrderingService({ repo }),
+    requireAuth,
+    verifyCsrf: verifyCsrfForMutation,
+  })
+);
+app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.' }));
+
 // POST /api/auth/logout — Revoke JWT and clear session cookie
 app.post('/api/auth/logout', verifyCsrfForMutation, async (req, res) => {
   try {
@@ -762,6 +777,11 @@ app.get(['/', '/signin.html'], (_req, res) => {
 // comes from /api/admin/*, which enforces the ADMIN role server-side.
 app.get(['/dashboard/admin', '/dashboard/admin/'], (_req, res) => {
   res.sendFile(path.join(__dirname, 'admin.html'));
+});
+
+// Role-aware workspace (customer ordering, kitchen, fulfilment, operations, auditor).
+app.get(['/app', '/app/'], (_req, res) => {
+  res.sendFile(path.join(__dirname, 'app.html'));
 });
 
 /**
@@ -816,8 +836,20 @@ async function ensureAdminAccount() {
   }
 }
 
+/** In-memory mode only: starter menu, demo staff accounts and one active kitchen (DEMO_SEED=false to skip). */
+async function seedDemoData() {
+  if (repo.isSupabaseConfigured() || process.env.DEMO_SEED === 'false') return;
+  const password = await seedDemo({ repo, password: process.env.DEMO_PASSWORD });
+  if (password) {
+    console.log(' Demo accounts (in-memory mode), password for all: ' + password);
+    console.log('   ops@jjk.demo · kitchen@jjk.demo · staff@jjk.demo · driver@jjk.demo · auditor@jjk.demo · customer@jjk.demo');
+    console.log(' Demo kitchen: "Soweto Grill House" (service area: Soweto)');
+  }
+}
+
 if (require.main === module) {
   ensureAdminAccount()
+    .then(seedDemoData)
     .catch((err) => console.error('Admin bootstrap failed:', err instanceof Error ? err.message : err))
     .finally(() => {
       app.listen(PORT, HOST, () => {
@@ -829,4 +861,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { app, ensureAdminAccount };
+module.exports = { app, ensureAdminAccount, seedDemoData };
