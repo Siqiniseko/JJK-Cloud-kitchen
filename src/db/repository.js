@@ -437,6 +437,105 @@ const repository = {
       recentAuditEvents: logs || [],
     };
   },
+
+
+async saveKitchenPartnerDocuments(partnerId, files) {
+  if (!supabase) {
+    throw new Error('Supabase must be connected to upload partner documents.');
+  }
+
+  if (!partnerId || !files || typeof files !== 'object') {
+    throw new Error('Invalid partner document upload.');
+  }
+
+  const documentFields = {
+    ownerId: 'owner_id',
+    cipcCertificate: 'cipc_certificate',
+    businessAddress: 'business_address',
+    bankProof: 'bank_proof',
+    coaCertificate: 'coa_certificate',
+    menu: 'menu',
+    kitchenBanner: 'kitchen_banner',
+  };
+
+  const uploadedPaths = [];
+  const documentRecords = [];
+
+  try {
+    for (const [fieldName, documentType] of Object.entries(documentFields)) {
+      const file = files[fieldName]?.[0];
+
+      if (!file) continue;
+
+      const extensionByMime = {
+        'application/pdf': 'pdf',
+        'image/jpeg': 'jpg',
+        'image/png': 'png',
+      };
+
+      const extension = extensionByMime[file.mimetype];
+
+      if (!extension) {
+        throw new Error(`Unsupported file type for ${fieldName}.`);
+      }
+
+      const storagePath =
+        `${partnerId}/${crypto.randomUUID()}.${extension}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from('kitchen-documents')
+        .upload(storagePath, file.buffer, {
+          contentType: file.mimetype,
+          upsert: false,
+        });
+
+      if (uploadError) {
+        throw new Error(`Failed to upload ${fieldName}: ${uploadError.message}`);
+      }
+
+      uploadedPaths.push(storagePath);
+
+      documentRecords.push({
+        partner_id: partnerId,
+        document_type: documentType,
+        storage_path: storagePath,
+        original_file_name: String(file.originalname || 'document')
+          .replace(/[\\/\r\n]/g, '_')
+          .slice(0, 255),
+        mime_type: file.mimetype,
+        file_size: file.size,
+      });
+    }
+
+    if (documentRecords.length === 0) {
+      throw new Error('No documents were provided.');
+    }
+
+    const { data, error: insertError } = await supabase
+      .from('kitchen_partner_documents')
+      .insert(documentRecords)
+      .select();
+
+    if (insertError) {
+      throw new Error(`Failed to save document records: ${insertError.message}`);
+    }
+
+    return data;
+  } catch (error) {
+    if (uploadedPaths.length > 0) {
+      const { error: cleanupError } = await supabase.storage
+        .from('kitchen-documents')
+        .remove(uploadedPaths);
+
+      if (cleanupError) {
+        console.error('Document cleanup error:', cleanupError.message);
+      }
+    }
+
+    throw error;
+  }
+},
+
 };
 
 module.exports = repository;

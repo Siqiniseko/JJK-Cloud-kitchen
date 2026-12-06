@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const multer = require('multer');
 
 if (typeof process.loadEnvFile === 'function' && fs.existsSync(path.join(__dirname, '.env'))) {
   try {
@@ -22,6 +23,61 @@ const HOST = '0.0.0.0';
 app.set('trust proxy', 1);
 app.disable('x-powered-by');
 app.use(express.json({ limit: '16kb' }));
+
+const partnerDocumentUpload = multer({
+  storage: multer.memoryStorage(),
+
+  limits: {
+    fileSize: 10 * 1024 * 1024,
+    files: 7,
+    fields: 20,
+  },
+
+  fileFilter: (req, file, callback) => {
+    const allowedTypes = {
+      ownerId: ['application/pdf', 'image/jpeg', 'image/png'],
+      cipcCertificate: ['application/pdf', 'image/jpeg', 'image/png'],
+      businessAddress: ['application/pdf', 'image/jpeg', 'image/png'],
+      bankProof: ['application/pdf', 'image/jpeg', 'image/png'],
+      coaCertificate: ['application/pdf', 'image/jpeg', 'image/png'],
+      menu: ['application/pdf'],
+      kitchenBanner: ['image/jpeg', 'image/png'],
+    };
+
+    const allowed = allowedTypes[file.fieldname];
+
+    if (!allowed || !allowed.includes(file.mimetype)) {
+      return callback(
+        new Error(`Invalid file type for ${file.fieldname}.`)
+      );
+    }
+
+    callback(null, true);
+  },
+}).fields([
+  { name: 'ownerId', maxCount: 1 },
+  { name: 'cipcCertificate', maxCount: 1 },
+  { name: 'businessAddress', maxCount: 1 },
+  { name: 'bankProof', maxCount: 1 },
+  { name: 'coaCertificate', maxCount: 1 },
+  { name: 'menu', maxCount: 1 },
+  { name: 'kitchenBanner', maxCount: 1 },
+]);
+
+function handlePartnerDocumentUpload(req, res, next) {
+  partnerDocumentUpload(req, res, (error) => {
+    if (error) {
+      return res.status(400).json({
+        error: error.code === 'LIMIT_FILE_SIZE'
+          ? 'Each document must be 10 MB or smaller.'
+          : error.message,
+      });
+    }
+
+    next();
+  });
+}
+
 
 // JWT signing key from environment or ephemeral in-memory secret
 const JWT_SECRET =
@@ -286,7 +342,7 @@ app.get('/api/health', async (_req, res) => {
 });
 
 // POST /api/auth/register — Public customer self-registration & kitchen partner application (BCrypt + Supabase PostgreSQL)
-app.post('/api/auth/register', checkRateLimit, verifyCsrfForMutation, async (req, res) => {
+app.post('/api/auth/register', checkRateLimit, verifyCsrfForMutation, handlePartnerDocumentUpload, async (req, res) => {
   try {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     const accountType = body.accountType === 'kitchen_partner' ? 'kitchen_partner' : 'customer';
@@ -299,7 +355,7 @@ app.post('/api/auth/register', checkRateLimit, verifyCsrfForMutation, async (req
     const serviceArea = typeof body.serviceArea === 'string' ? body.serviceArea.trim() : '';
     const password = typeof body.password === 'string' ? body.password : '';
     const confirmPassword = typeof body.confirmPassword === 'string' ? body.confirmPassword : '';
-    const termsAccepted = body.termsAccepted === true;
+    const termsAccepted = body.termsAccepted === true || body.termsAccepted === 'true';
 
     const fieldErrors = {};
     if (fullName.length < 2) {
@@ -319,6 +375,22 @@ app.post('/api/auth/register', checkRateLimit, verifyCsrfForMutation, async (req
     }
 
     if (isPartnerApplication) {
+      const requiredDocuments = [
+        'ownerId',
+        'cipcCertificate',
+        'businessAddress',
+        'bankProof',
+        'coaCertificate',
+        'menu',
+        'kitchenBanner'
+      ];
+
+      for (const documentName of requiredDocuments) {
+        if (!req.files || !req.files[documentName] || req.files[documentName].length === 0) {
+          fieldErrors[documentName] = `Please upload the required document: ${documentName}.`;
+        }
+      }
+
       if (kitchenName.length < 2) {
         fieldErrors.kitchenName = 'Enter your kitchen or business name.';
       } else if (kitchenName.length > 120) {
@@ -379,17 +451,26 @@ app.post('/api/auth/register', checkRateLimit, verifyCsrfForMutation, async (req
     });
 
     if (isPartnerApplication) {
+      const partnerId = user.partnerApplication?.id;
+
+      if (!partnerId) {
+        throw new Error('Kitchen partner application was not created successfully.');
+     }
+
+     await repo.saveKitchenPartnerDocuments(partnerId, req.files || {});
+
       await repo.recordAudit(
         user.id,
         'KITCHEN_PARTNER_APPLIED',
         user.id,
         `Kitchen partner application submitted for ${kitchenName} (${serviceArea}) — status: APPLIED`
-      );
-      return res.status(201).json({
-        message: `Application submitted for ${kitchenName}! Our team will review and approve your kitchen partner application. You can log in anytime to view your status.`,
-        user: toUserDto(user),
-      });
-    }
+     );
+
+     return res.status(201).json({
+       message: `Application submitted for ${kitchenName}! Our team will review and approve your kitchen partner application. You can log in anytime to view your status.`,
+       user: toUserDto(user),
+    });
+  }
 
     await repo.recordAudit(user.id, 'CUSTOMER_REGISTER', user.id, 'Customer account registered via email');
 

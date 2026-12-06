@@ -415,6 +415,12 @@
 
     if (partnerFieldsWrap) {
       partnerFieldsWrap.hidden = !isPartner;
+
+      var partnerInputs = partnerFieldsWrap.querySelectorAll('input, select, textarea');
+
+      partnerInputs.forEach(function (input) {
+        input.disabled = !isPartner;
+      });
     }
 
     if (signupSubmitLabel) {
@@ -862,16 +868,36 @@
               rememberMe: Boolean(form.elements.rememberMe && form.elements.rememberMe.checked),
             };
 
-      fetch(endpoint, {
+      var requestOptions = {
         method: 'POST',
         credentials: 'same-origin',
         headers: {
-          'Content-Type': 'application/json',
           Accept: 'application/json',
-          'X-Requested-With': 'fetch',
+           'X-Requested-With': 'fetch',
         },
-        body: JSON.stringify(payload),
-      })
+      };
+
+     if (isPartnerSignup) {
+       var formData = new FormData(form);
+
+       formData.set('accountType', selectedType);
+       formData.set('fullName', payload.fullName);
+       formData.set('email', payload.email);
+       formData.set('phoneNumber', payload.phoneNumber);
+       formData.set('kitchenName', payload.kitchenName);
+       formData.set('serviceArea', payload.serviceArea);
+       formData.set('password', payload.password);
+       formData.set('confirmPassword', payload.confirmPassword);
+       formData.set('termsAccepted', String(payload.termsAccepted));
+
+       requestOptions.body = formData;
+     } else {
+       requestOptions.headers['Content-Type'] = 'application/json';
+       requestOptions.body = JSON.stringify(payload);
+     }
+
+     fetch(endpoint, requestOptions)
+
         .then(function (res) {
           return res.json().then(function (data) {
             return { ok: res.ok, data: data };
