@@ -27,6 +27,16 @@ const supabase = useSupabase
 
 let cachedCustomerRoleId = null;
 
+const PARTNER_DOCUMENT_FIELDS = Object.freeze({
+  ownerId: 'owner_id',
+  cipcCertificate: 'cipc_certificate',
+  businessAddress: 'business_address',
+  bankProof: 'bank_proof',
+  coaCertificate: 'coa_certificate',
+  menu: 'menu',
+  kitchenBanner: 'kitchen_banner',
+});
+
 function mapSupabaseUserRow(row, partnerApplication = null) {
   if (!row) return null;
   const roleName =
@@ -99,6 +109,49 @@ const memUsersByEmail = new Map();
 const memUsersById = new Map();
 const memResetRequests = new Map();
 const memAuditLogs = [];
+const memPartnersById = new Map(); // partnerId -> partnerApplication object (shared with user.partnerApplication)
+const memDocumentsByPartner = new Map(); // partnerId -> [{ id, documentType, ..., buffer }]
+
+const roleIdCache = new Map();
+
+const USER_COLUMNS =
+  'id, full_name, email, phone_number, password_hash, is_active, token_version, created_at, updated_at, roles(name)';
+
+async function getRoleIdByName(roleName) {
+  if (roleIdCache.has(roleName)) return roleIdCache.get(roleName);
+  const { data, error } = await supabase.from('roles').select('id').eq('name', roleName).single();
+  if (error || !data) {
+    throw new Error(`Role ${roleName} is not defined in the roles table.`, { cause: error });
+  }
+  roleIdCache.set(roleName, data.id);
+  return data.id;
+}
+
+function mapPartnerRow(row) {
+  if (!row) return null;
+  const kitchens = Array.isArray(row.kitchens) ? row.kitchens : [];
+  const owner = row.users && !Array.isArray(row.users) ? row.users : Array.isArray(row.users) ? row.users[0] : null;
+  return {
+    id: row.id,
+    userId: row.user_id,
+    businessName: row.business_name,
+    contactEmail: row.contact_email,
+    contactPhone: row.contact_phone,
+    ownerName: owner ? owner.full_name : null,
+    serviceArea: kitchens[0] ? kitchens[0].service_area : '',
+    status: row.status,
+    reviewNotes: row.review_notes || null,
+    appliedAt: row.created_at,
+    updatedAt: row.updated_at,
+    kitchens: kitchens.map((k) => ({ id: k.id, name: k.name, serviceArea: k.service_area, status: k.status })),
+  };
+}
+
+function toPublicMemUser(user) {
+  if (!user) return null;
+  const { passwordHash: _omit, ...rest } = user;
+  return rest;
+}
 
 const repository = {
   isSupabaseConfigured() {
@@ -186,6 +239,7 @@ const repository = {
     accountType = 'customer',
     kitchenName = '',
     serviceArea = '',
+    role = 'CUSTOMER',
   }) {
     const isPartner = accountType === 'kitchen_partner';
 
@@ -211,7 +265,7 @@ const repository = {
         email,
         phoneNumber,
         passwordHash,
-        role: 'CUSTOMER',
+        role,
         accountType: isPartner ? 'kitchen_partner' : 'customer',
         partnerApplication,
         active: true,
@@ -219,12 +273,20 @@ const repository = {
         createdAt: now,
         updatedAt: now,
       };
+      if (partnerApplication) {
+        partnerApplication.userId = user.id;
+        partnerApplication.contactEmail = email;
+        partnerApplication.contactPhone = phoneNumber;
+        partnerApplication.ownerName = fullName;
+        partnerApplication.updatedAt = now;
+        memPartnersById.set(partnerApplication.id, partnerApplication);
+      }
       memUsersByEmail.set(email, user);
       memUsersById.set(user.id, user);
       return user;
     }
 
-    const roleId = await getCustomerRoleId();
+    const roleId = role === 'CUSTOMER' ? await getCustomerRoleId() : await getRoleIdByName(role);
     const { data: insertedUser, error: userErr } = await supabase
       .from('users')
       .insert({
@@ -273,9 +335,10 @@ const repository = {
         .select('id, business_name, status, created_at')
         .single();
 
-      if (partnerErr) {
-        console.error('Supabase create kitchen partner application error:', partnerErr.message);
-      } else if (partnerRow) {
+      if (partnerErr || !partnerRow) {
+        console.error('Supabase create kitchen partner application error:', partnerErr?.message);
+        throw new Error('Failed to create kitchen partner application.', { cause: partnerErr });
+      } else {
         const { error: kitchenErr } = await supabase.from('kitchens').insert({
           partner_id: partnerRow.id,
           name: kitchenName,
@@ -417,7 +480,7 @@ const repository = {
     }
   },
 
-  async getAdminOverview() {
+  async getAdminOverview() { // kept for backwards compatibility
     if (!supabase) {
       return {
         totalUsers: memUsersById.size,
@@ -440,23 +503,33 @@ const repository = {
 
 
 async saveKitchenPartnerDocuments(partnerId, files) {
-  if (!supabase) {
-    throw new Error('Supabase must be connected to upload partner documents.');
-  }
-
   if (!partnerId || !files || typeof files !== 'object') {
     throw new Error('Invalid partner document upload.');
   }
 
-  const documentFields = {
-    ownerId: 'owner_id',
-    cipcCertificate: 'cipc_certificate',
-    businessAddress: 'business_address',
-    bankProof: 'bank_proof',
-    coaCertificate: 'coa_certificate',
-    menu: 'menu',
-    kitchenBanner: 'kitchen_banner',
-  };
+  if (!supabase) {
+    // In-memory fallback (development/demo only): keep files in process memory.
+    const docs = [];
+    for (const [fieldName, documentType] of Object.entries(PARTNER_DOCUMENT_FIELDS)) {
+      const file = files[fieldName]?.[0];
+      if (!file) continue;
+      docs.push({
+        id: crypto.randomUUID(),
+        partnerId,
+        documentType,
+        originalFileName: String(file.originalname || 'document').replace(/[\\/\r\n]/g, '_').slice(0, 255),
+        mimeType: file.mimetype,
+        fileSize: file.size,
+        uploadedAt: new Date().toISOString(),
+        buffer: file.buffer,
+      });
+    }
+    if (docs.length === 0) throw new Error('No documents were provided.');
+    memDocumentsByPartner.set(partnerId, docs);
+    return docs.map(({ buffer: _b, ...meta }) => meta);
+  }
+
+  const documentFields = PARTNER_DOCUMENT_FIELDS;
 
   const uploadedPaths = [];
   const documentRecords = [];
@@ -536,6 +609,310 @@ async saveKitchenPartnerDocuments(partnerId, files) {
   }
 },
 
+
+  // ---------------------------------------------------------------------------
+  // Administration (users, roles, kitchen partner approvals, audit log)
+  // ---------------------------------------------------------------------------
+
+  /** Remove a user created during a registration that failed part-way. */
+  async deleteUserCascade(userId) {
+    if (!supabase) {
+      const user = memUsersById.get(userId);
+      if (!user) return;
+      if (user.partnerApplication) {
+        memPartnersById.delete(user.partnerApplication.id);
+        memDocumentsByPartner.delete(user.partnerApplication.id);
+      }
+      memUsersById.delete(userId);
+      memUsersByEmail.delete(user.email);
+      return;
+    }
+    // kitchens + documents cascade from kitchen_partners; customers cascade from users
+    await supabase.from('kitchen_partners').delete().eq('user_id', userId);
+    const { error } = await supabase.from('users').delete().eq('id', userId);
+    if (error) console.error('Supabase deleteUserCascade error:', error.message);
+  },
+
+  async listUsers({ search = '', role = '', status = '', limit = 200 } = {}) {
+    const term = search.trim().toLowerCase();
+    if (!supabase) {
+      let users = Array.from(memUsersById.values());
+      if (term) {
+        users = users.filter(
+          (u) => u.fullName.toLowerCase().includes(term) || u.email.toLowerCase().includes(term)
+        );
+      }
+      if (role) users = users.filter((u) => u.role === role);
+      if (status === 'active') users = users.filter((u) => u.active);
+      if (status === 'inactive') users = users.filter((u) => !u.active);
+      users.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+      return users.slice(0, limit).map(toPublicMemUser);
+    }
+    let query = supabase
+      .from('users')
+      .select('id, full_name, email, phone_number, is_active, created_at, updated_at, roles!inner(name)')
+      .order('created_at', { ascending: false })
+      .limit(limit);
+    if (term) {
+      const safe = term.replace(/[%,()]/g, ' ');
+      query = query.or(`full_name.ilike.%${safe}%,email.ilike.%${safe}%`);
+    }
+    if (role) query = query.eq('roles.name', role);
+    if (status === 'active') query = query.eq('is_active', true);
+    if (status === 'inactive') query = query.eq('is_active', false);
+    const { data, error } = await query;
+    if (error) throw new Error('Failed to list users.', { cause: error });
+    return (data || []).map((row) => {
+      const mapped = mapSupabaseUserRow(row);
+      delete mapped.passwordHash;
+      delete mapped.tokenVersion;
+      return mapped;
+    });
+  },
+
+  async countActiveUsersWithRole(roleName) {
+    if (!supabase) {
+      return Array.from(memUsersById.values()).filter((u) => u.role === roleName && u.active).length;
+    }
+    const { count, error } = await supabase
+      .from('users')
+      .select('id, roles!inner(name)', { count: 'exact', head: true })
+      .eq('roles.name', roleName)
+      .eq('is_active', true);
+    if (error) throw new Error('Failed to count users.', { cause: error });
+    return count || 0;
+  },
+
+  /** Change a user's role. Bumps token_version so existing sessions pick up the new permissions. */
+  async updateUserRole(userId, roleName) {
+    const now = new Date().toISOString();
+    if (!supabase) {
+      const user = memUsersById.get(userId);
+      if (!user) return null;
+      user.role = roleName;
+      user.tokenVersion += 1;
+      user.updatedAt = now;
+      return user;
+    }
+    const current = await repository.findUserById(userId);
+    if (!current) return null;
+    const roleId = await getRoleIdByName(roleName);
+    const { error } = await supabase
+      .from('users')
+      .update({ role_id: roleId, token_version: current.tokenVersion + 1, updated_at: now })
+      .eq('id', userId);
+    if (error) throw new Error('Failed to update user role.', { cause: error });
+    return repository.findUserById(userId);
+  },
+
+  /** Activate or deactivate a user. Deactivation revokes all sessions via token_version. */
+  async setUserActive(userId, active) {
+    const now = new Date().toISOString();
+    if (!supabase) {
+      const user = memUsersById.get(userId);
+      if (!user) return null;
+      user.active = Boolean(active);
+      user.tokenVersion += 1;
+      user.updatedAt = now;
+      return user;
+    }
+    const current = await repository.findUserById(userId);
+    if (!current) return null;
+    const { error } = await supabase
+      .from('users')
+      .update({ is_active: Boolean(active), token_version: current.tokenVersion + 1, updated_at: now })
+      .eq('id', userId);
+    if (error) throw new Error('Failed to update user status.', { cause: error });
+    return repository.findUserById(userId);
+  },
+
+  async listPartners({ status = '', search = '' } = {}) {
+    const term = search.trim().toLowerCase();
+    if (!supabase) {
+      let partners = Array.from(memPartnersById.values());
+      if (status) partners = partners.filter((p) => p.status === status);
+      if (term) {
+        partners = partners.filter(
+          (p) =>
+            p.businessName.toLowerCase().includes(term) ||
+            String(p.serviceArea || '').toLowerCase().includes(term) ||
+            String(p.contactEmail || '').toLowerCase().includes(term)
+        );
+      }
+      partners.sort((a, b) => String(b.appliedAt).localeCompare(String(a.appliedAt)));
+      return partners.map((p) => ({
+        ...p,
+        documentCount: (memDocumentsByPartner.get(p.id) || []).length,
+      }));
+    }
+    let query = supabase
+      .from('kitchen_partners')
+      .select(
+        'id, user_id, business_name, contact_email, contact_phone, status, review_notes, created_at, updated_at, users(full_name), kitchens(id, name, service_area, status), kitchen_partner_documents(id)'
+      )
+      .order('created_at', { ascending: false })
+      .limit(200);
+    if (status) query = query.eq('status', status);
+    if (term) {
+      const safe = term.replace(/[%,()]/g, ' ');
+      query = query.or(`business_name.ilike.%${safe}%,contact_email.ilike.%${safe}%`);
+    }
+    const { data, error } = await query;
+    if (error) throw new Error('Failed to list kitchen partners.', { cause: error });
+    return (data || []).map((row) => ({
+      ...mapPartnerRow(row),
+      documentCount: Array.isArray(row.kitchen_partner_documents) ? row.kitchen_partner_documents.length : 0,
+    }));
+  },
+
+  async getPartner(partnerId) {
+    if (!supabase) {
+      const partner = memPartnersById.get(partnerId);
+      if (!partner) return null;
+      const documents = (memDocumentsByPartner.get(partnerId) || []).map(({ buffer: _b, ...meta }) => meta);
+      return { ...partner, documents };
+    }
+    const { data, error } = await supabase
+      .from('kitchen_partners')
+      .select(
+        'id, user_id, business_name, contact_email, contact_phone, status, review_notes, created_at, updated_at, users(full_name), kitchens(id, name, service_area, status)'
+      )
+      .eq('id', partnerId)
+      .maybeSingle();
+    if (error) throw new Error('Failed to load kitchen partner.', { cause: error });
+    if (!data) return null;
+    const { data: docs, error: docErr } = await supabase
+      .from('kitchen_partner_documents')
+      .select('id, document_type, original_file_name, mime_type, file_size, created_at')
+      .eq('partner_id', partnerId)
+      .order('created_at', { ascending: true });
+    if (docErr) console.error('Supabase list partner documents error:', docErr.message);
+    return {
+      ...mapPartnerRow(data),
+      documents: (docs || []).map((d) => ({
+        id: d.id,
+        partnerId,
+        documentType: d.document_type,
+        originalFileName: d.original_file_name,
+        mimeType: d.mime_type,
+        fileSize: d.file_size,
+        uploadedAt: d.created_at,
+      })),
+    };
+  },
+
+  /** Update partner + its kitchens to the new lifecycle status (transition rules enforced by caller). */
+  async updatePartnerStatus(partnerId, status, reviewNotes) {
+    const now = new Date().toISOString();
+    if (!supabase) {
+      const partner = memPartnersById.get(partnerId);
+      if (!partner) return null;
+      partner.status = status;
+      partner.updatedAt = now;
+      if (reviewNotes !== undefined) partner.reviewNotes = reviewNotes || null;
+      return partner;
+    }
+    const patch = { status, updated_at: now };
+    if (reviewNotes !== undefined) patch.review_notes = reviewNotes || null;
+    const { error } = await supabase.from('kitchen_partners').update(patch).eq('id', partnerId);
+    if (error) throw new Error('Failed to update kitchen partner status.', { cause: error });
+    const { error: kErr } = await supabase
+      .from('kitchens')
+      .update({ status, updated_at: now })
+      .eq('partner_id', partnerId);
+    if (kErr) console.error('Supabase update kitchen status error:', kErr.message);
+    return repository.getPartner(partnerId);
+  },
+
+  /** Returns { mimeType, fileName, buffer } (memory) or { mimeType, fileName, signedUrl } (Supabase). */
+  async getPartnerDocument(partnerId, documentId) {
+    if (!supabase) {
+      const doc = (memDocumentsByPartner.get(partnerId) || []).find((d) => d.id === documentId);
+      if (!doc) return null;
+      return { mimeType: doc.mimeType, fileName: doc.originalFileName, buffer: doc.buffer };
+    }
+    const { data, error } = await supabase
+      .from('kitchen_partner_documents')
+      .select('storage_path, mime_type, original_file_name')
+      .eq('id', documentId)
+      .eq('partner_id', partnerId)
+      .maybeSingle();
+    if (error || !data) return null;
+    const { data: signed, error: signErr } = await supabase.storage
+      .from('kitchen-documents')
+      .createSignedUrl(data.storage_path, 60);
+    if (signErr || !signed) return null;
+    return { mimeType: data.mime_type, fileName: data.original_file_name, signedUrl: signed.signedUrl };
+  },
+
+  async listAuditLogs({ action = '', limit = 100 } = {}) {
+    const max = Math.min(Math.max(Number(limit) || 100, 1), 500);
+    if (!supabase) {
+      let logs = memAuditLogs.slice().reverse();
+      if (action) logs = logs.filter((l) => l.action === action);
+      return logs.slice(0, max).map((l) => ({
+        id: l.id,
+        actorId: l.actor,
+        action: l.action,
+        targetId: l.targetId,
+        details: l.details,
+        createdAt: l.timestamp,
+      }));
+    }
+    let query = supabase
+      .from('audit_logs')
+      .select('id, actor_id, action, target_id, details, created_at')
+      .order('created_at', { ascending: false })
+      .limit(max);
+    if (action) query = query.eq('action', action);
+    const { data, error } = await query;
+    if (error) throw new Error('Failed to load audit logs.', { cause: error });
+    return (data || []).map((l) => ({
+      id: l.id,
+      actorId: l.actor_id,
+      action: l.action,
+      targetId: l.target_id,
+      details: l.details,
+      createdAt: l.created_at,
+    }));
+  },
+
+  async getAdminStats() {
+    if (!supabase) {
+      const users = Array.from(memUsersById.values());
+      const partners = Array.from(memPartnersById.values());
+      const usersByRole = {};
+      users.forEach((u) => { usersByRole[u.role] = (usersByRole[u.role] || 0) + 1; });
+      const partnersByStatus = {};
+      partners.forEach((p) => { partnersByStatus[p.status] = (partnersByStatus[p.status] || 0) + 1; });
+      return {
+        totalUsers: users.length,
+        activeUsers: users.filter((u) => u.active).length,
+        usersByRole,
+        totalPartners: partners.length,
+        partnersByStatus,
+      };
+    }
+    const [{ data: users, error: uErr }, { data: partners, error: pErr }] = await Promise.all([
+      supabase.from('users').select('is_active, roles(name)'),
+      supabase.from('kitchen_partners').select('status'),
+    ]);
+    if (uErr || pErr) throw new Error('Failed to load admin statistics.', { cause: uErr || pErr });
+    const usersByRole = {};
+    (users || []).forEach((u) => {
+      const name = mapSupabaseUserRow({ ...u, id: '', is_active: u.is_active }).role;
+      usersByRole[name] = (usersByRole[name] || 0) + 1;
+    });
+    const partnersByStatus = {};
+    (partners || []).forEach((p) => { partnersByStatus[p.status] = (partnersByStatus[p.status] || 0) + 1; });
+    return {
+      totalUsers: (users || []).length,
+      activeUsers: (users || []).filter((u) => u.is_active).length,
+      usersByRole,
+      totalPartners: (partners || []).length,
+      partnersByStatus,
+    };
+  },
 };
 
 module.exports = repository;

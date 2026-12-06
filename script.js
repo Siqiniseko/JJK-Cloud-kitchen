@@ -178,9 +178,11 @@
       Boolean(partnerApp) ||
       user.accountType === 'kitchen_partner' ||
       user.partnerApplicationStatus === 'APPLIED';
+    var partnerStatus = partnerApp && partnerApp.status ? partnerApp.status : 'APPLIED';
+    var partnerPending = partnerStatus === 'APPLIED' || partnerStatus === 'UNDER_REVIEW';
     var roleLabel = isPartnerApplicant
-      ? 'KITCHEN PARTNER · PENDING REVIEW'
-      : (user.role || 'CUSTOMER').toUpperCase();
+      ? 'KITCHEN PARTNER · ' + (partnerPending ? 'PENDING REVIEW' : partnerStatus.replace(/_/g, ' '))
+      : (user.role || 'CUSTOMER').toUpperCase().replace(/_/g, ' ');
     var providerLabel = user.providerLabel || 'Email & Password';
     var memberSince = formatMemberDate(user.createdAt);
     var initial = displayName.charAt(0).toUpperCase() || 'J';
@@ -237,7 +239,18 @@
 
     var copy = document.createElement('p');
     copy.className = 'signed-in-copy';
-    if (isPartnerApplicant) {
+    if (isPartnerApplicant && !partnerPending) {
+      var statusCopy = {
+        APPROVED: 'has been approved. Our team will activate your kitchen shortly.',
+        ACTIVE: 'is approved and active. Your kitchen can now receive orders.',
+        SUSPENDED: 'is currently suspended. Please contact the JJKhozatech team.',
+        CLOSED: 'has been closed. Please contact the JJKhozatech team if you have questions.',
+      };
+      copy.textContent =
+        'Your kitchen partner application' +
+        (partnerApp && partnerApp.businessName ? ' for ' + partnerApp.businessName : '') +
+        ' ' + (statusCopy[partnerStatus] || 'is being processed.');
+    } else if (isPartnerApplicant) {
       var kitchenTitle = (partnerApp && partnerApp.businessName) || user.kitchenName || '';
       var areaTitle = (partnerApp && partnerApp.serviceArea) || user.serviceArea || '';
       if (kitchenTitle && areaTitle) {
@@ -261,6 +274,15 @@
         'Your JJKhozatech customer account is active and authenticated. You are ready to explore approved local kitchens in your neighbourhood.';
     }
     card.appendChild(copy);
+
+    if (user.role === 'ADMIN') {
+      var adminLink = document.createElement('a');
+      adminLink.className = 'submit-button';
+      adminLink.href = '/dashboard/admin';
+      adminLink.setAttribute('data-testid', 'link-admin-dashboard');
+      adminLink.textContent = 'Open admin dashboard';
+      card.appendChild(adminLink);
+    }
 
     var signOutBtn = document.createElement('button');
     signOutBtn.type = 'button';
@@ -962,6 +984,11 @@
             providerLabel: 'Email & Password',
           };
           form.reset();
+          if (user.role === 'ADMIN') {
+            showNotice('Welcome back, ' + user.fullName + '. Opening the admin dashboard...', 'success');
+            window.location.href = '/dashboard/admin';
+            return;
+          }
           syncAuthView();
           showNotice('Welcome back, ' + user.fullName + '.', 'success');
         })
