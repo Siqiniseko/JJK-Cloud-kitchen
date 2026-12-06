@@ -275,13 +275,13 @@
     }
     card.appendChild(copy);
 
-    if (user.role === 'ADMIN') {
-      var adminLink = document.createElement('a');
-      adminLink.className = 'submit-button';
-      adminLink.href = '/dashboard/admin';
-      adminLink.setAttribute('data-testid', 'link-admin-dashboard');
-      adminLink.textContent = 'Open admin dashboard';
-      card.appendChild(adminLink);
+    if (user.providerLabel === 'Email & Password') {
+      var workspaceLink = document.createElement('a');
+      workspaceLink.className = 'submit-button';
+      workspaceLink.href = user.role === 'ADMIN' ? '/dashboard/admin' : '/app';
+      workspaceLink.setAttribute('data-testid', 'link-workspace');
+      workspaceLink.textContent = user.role === 'ADMIN' ? 'Open admin dashboard' : 'Open my workspace';
+      card.appendChild(workspaceLink);
     }
 
     var signOutBtn = document.createElement('button');
@@ -984,13 +984,9 @@
             providerLabel: 'Email & Password',
           };
           form.reset();
-          if (user.role === 'ADMIN') {
-            showNotice('Welcome back, ' + user.fullName + '. Opening the admin dashboard...', 'success');
-            window.location.href = '/dashboard/admin';
-            return;
-          }
-          syncAuthView();
-          showNotice('Welcome back, ' + user.fullName + '.', 'success');
+          // Send every role to its workspace: admins to the admin console, everyone else to /app.
+          showNotice('Welcome back, ' + user.fullName + '. Opening your workspace...', 'success');
+          window.location.href = user.dashboardRoute || '/app';
         })
         .catch(function () {
           showNotice('Unable to reach the authentication server. Please try again.', 'error');

@@ -7,8 +7,8 @@
   "scripts": {
     "dev": "npm run build && node server.js",
     "start": "node server.js",
-    "build": "esbuild src/auth.js --bundle --format=iife --outfile=dist/auth.bundle.js --minify && node --check server.js && node --check src/db/repository.js && node --check script.js",
-    "lint": "eslint firestore.rules && node --check server.js && node --check src/db/repository.js && node --check src/routes/admin.js && node --check src/admin/rules.js && node --check script.js && node --check admin.js",
+    "build": "esbuild src/auth.js --bundle --format=iife --outfile=dist/auth.bundle.js --minify && node --check server.js",
+    "lint": "eslint firestore.rules && node --check server.js && node --check script.js && node --check admin.js && node --check app.js && node --check src/db/repository.js && node --check src/db/store.js && node --check src/db/client.js && node --check src/db/seed.js && node --check src/routes/admin.js && node --check src/routes/app.js && node --check src/admin/rules.js && node --check src/domain/orders.js && node --check src/services/ordering.js",
     "test": "node --test tests/*.test.js"
   },
   "dependencies": {
