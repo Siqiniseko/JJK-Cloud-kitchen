@@ -28,8 +28,8 @@ function createAppRouter({ service, requireAuth, verifyCsrf }) {
   r.get('/catalog/areas', ok(async () => ({ areas: await service.serviceAreas() })));
   r.get('/catalog/menu', ok(async (_u, req) => service.menuForArea(req.query.area)));
 
-  // Menu administration (operations)
-  r.get('/menu', authed, ok((u) => service.adminMenu(u)));
+  // Menu management (operations)
+  r.get('/menu', authed, ok((u) => service.staffMenu(u)));
   r.post('/menu/categories', mutate, ok((u, req) => service.saveCategory(u, null, req.body), 201));
   r.patch('/menu/categories/:id', mutate, ok((u, req) => service.saveCategory(u, req.params.id, req.body)));
   r.post('/menu/items', mutate, ok((u, req) => service.saveMenuItem(u, null, req.body), 201));

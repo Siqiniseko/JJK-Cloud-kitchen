@@ -7,39 +7,38 @@
     <meta name="robots" content="noindex, nofollow">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <link rel="stylesheet" href="/styles.css">
-    <link rel="stylesheet" href="/admin.css">
+    <link rel="stylesheet" href="/ui.css">
     <link rel="stylesheet" href="/app.css">
     <script src="/app.js" defer></script>
   </head>
-  <body class="admin-body">
-    <div class="admin-gate" data-gate>
+  <body class="ui-body">
+    <div class="ui-gate" data-gate>
       <p data-gate-text>Loading your workspace…</p>
-      <a class="submit-button admin-gate-link" href="/" data-gate-link hidden>Go to sign in</a>
+      <a class="submit-button ui-gate-link" href="/" data-gate-link hidden>Go to sign in</a>
     </div>
 
-    <div class="admin-app" data-app hidden>
-      <aside class="admin-sidebar">
-        <div class="brand-lockup admin-brand">
+    <div class="ui-app" data-app hidden>
+      <aside class="ui-sidebar">
+        <div class="brand-lockup ui-brand">
           <span class="brand-name">JJKhoza<span>tech</span></span>
           <span class="brand-caption" data-role-caption></span>
         </div>
-        <nav class="admin-nav" aria-label="Sections" data-nav></nav>
-        <div class="admin-me">
-          <p class="admin-me-name" data-me-name></p>
-          <p class="admin-me-email" data-me-email></p>
-          <a class="admin-link-button" href="/dashboard/admin" data-admin-link hidden>Admin console</a>
-          <button type="button" class="admin-link-button" data-sign-out>Sign out</button>
+        <nav class="ui-nav" aria-label="Sections" data-nav></nav>
+        <div class="ui-me">
+          <p class="ui-me-name" data-me-name></p>
+          <p class="ui-me-email" data-me-email></p>
+          <button type="button" class="ui-link-button" data-sign-out>Sign out</button>
         </div>
       </aside>
-      <main class="admin-main" data-main></main>
+      <main class="ui-main" data-main></main>
     </div>
 
-    <div class="admin-toast" role="status" aria-live="polite" data-toast hidden></div>
+    <div class="ui-toast" role="status" aria-live="polite" data-toast hidden></div>
 
-    <div class="admin-drawer" data-drawer hidden>
-      <div class="admin-drawer-backdrop" data-close-drawer></div>
-      <div class="admin-drawer-panel" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
-        <button type="button" class="admin-drawer-close" data-close-drawer aria-label="Close">×</button>
+    <div class="ui-drawer" data-drawer hidden>
+      <div class="ui-drawer-backdrop" data-close-drawer></div>
+      <div class="ui-drawer-panel" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+        <button type="button" class="ui-drawer-close" data-close-drawer aria-label="Close">×</button>
         <div data-drawer-body></div>
       </div>
     </div>

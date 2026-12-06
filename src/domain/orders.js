@@ -33,7 +33,7 @@ const TRANSITIONS = Object.freeze({
 
 /**
  * Who may trigger each transition through the generic status endpoint.
- * 'OPS' = Central Operations Manager or Administrator. Transitions not listed here
+ * 'OPS' = Central Operations Manager (or an ADMIN account). Transitions not listed here
  * happen only through dedicated actions (payment, quality check, reassignment).
  */
 const TRANSITION_ACTORS = Object.freeze({

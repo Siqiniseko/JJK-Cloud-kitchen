@@ -1,4 +1,4 @@
-/* Workspace additions on top of admin.css */
+/* Workspace additions on top of ui.css */
 .ws-grid-menu { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
 .ws-category h2 { font: 800 18px var(--app-font-serif); color: #183a2f; margin: 6px 0 10px; }
 .ws-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); gap: 12px; }
@@ -42,7 +42,7 @@
 .ws-card-num { font: 800 14px var(--app-font-serif); color: #183a2f; }
 .ws-card-items { font-size: 13px; color: #3b4a44; }
 .ws-card-meta { font-size: 12px; color: #6b7a73; display: flex; justify-content: space-between; gap: 8px; }
-.ws-card .admin-actions { margin-top: 2px; }
+.ws-card .ui-actions { margin-top: 2px; }
 
 .ws-timeline { list-style: none; display: grid; gap: 0; border-left: 2px solid hsl(38 22% 82%); margin-left: 6px; }
 .ws-timeline li { position: relative; padding: 0 0 12px 16px; font-size: 13px; }
@@ -60,12 +60,12 @@
 .ws-stars button { font-size: 24px; color: #d4c3a0; cursor: pointer; line-height: 1; }
 .ws-stars button.is-on { color: #e2a63b; }
 .pill-alert { background: #fbdcd6 !important; color: #8a2b1c !important; }
-.admin-pill[data-s="PLACED"], .admin-pill[data-s="PAYMENT_CONFIRMED"] { background: #fbecc9; color: #7a5410; }
-.admin-pill[data-s="ACCEPTED"], .admin-pill[data-s="PREPARING"], .admin-pill[data-s="QUALITY_CHECKED"] { background: #dbeafe; color: #1e40af; }
-.admin-pill[data-s="READY_FOR_COLLECTION"], .admin-pill[data-s="OUT_FOR_DELIVERY"] { background: #e9e0fb; color: #4c2a8a; }
-.admin-pill[data-s="COMPLETED"], .admin-pill[data-s="REFUNDED"] { background: #d7eee2; color: #1d5b40; }
-.admin-pill[data-s="REJECTED"], .admin-pill[data-s="PAYMENT_FAILED"], .admin-pill[data-s="REFUND_PENDING"] { background: #fbdcd6; color: #8a2b1c; }
-.admin-pill[data-s="CANCELLED"] { background: #e3e3e3; color: #4a4a4a; }
+.ui-pill[data-s="PLACED"], .ui-pill[data-s="PAYMENT_CONFIRMED"] { background: #fbecc9; color: #7a5410; }
+.ui-pill[data-s="ACCEPTED"], .ui-pill[data-s="PREPARING"], .ui-pill[data-s="QUALITY_CHECKED"] { background: #dbeafe; color: #1e40af; }
+.ui-pill[data-s="READY_FOR_COLLECTION"], .ui-pill[data-s="OUT_FOR_DELIVERY"] { background: #e9e0fb; color: #4c2a8a; }
+.ui-pill[data-s="COMPLETED"], .ui-pill[data-s="REFUNDED"] { background: #d7eee2; color: #1d5b40; }
+.ui-pill[data-s="REJECTED"], .ui-pill[data-s="PAYMENT_FAILED"], .ui-pill[data-s="REFUND_PENDING"] { background: #fbdcd6; color: #8a2b1c; }
+.ui-pill[data-s="CANCELLED"] { background: #e3e3e3; color: #4a4a4a; }
 .ws-sandbox { font-size: 12px; color: #6a4b12; background: #fff6e4; padding: 8px 10px; border-radius: 8px; }
 .ws-toggle-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px dashed hsl(38 22% 85%); font-size: 14px; }
 

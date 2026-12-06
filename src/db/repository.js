@@ -466,26 +466,7 @@ const repository = {
     }
   },
 
-  async getAdminOverview() { // kept for backwards compatibility
-    if (!supabase) {
-      return {
-        totalUsers: memUsersById.size,
-        recentAuditEvents: memAuditLogs.slice(-20),
-      };
-    }
-    const [{ count }, { data: logs }] = await Promise.all([
-      supabase.from('users').select('id', { count: 'exact', head: true }),
-      supabase
-        .from('audit_logs')
-        .select('id, actor_id, action, target_id, details, created_at')
-        .order('created_at', { ascending: false })
-        .limit(20),
-    ]);
-    return {
-      totalUsers: count || 0,
-      recentAuditEvents: logs || [],
-    };
-  },
+
 
 
 async saveKitchenPartnerDocuments(partnerId, files) {
@@ -597,7 +578,7 @@ async saveKitchenPartnerDocuments(partnerId, files) {
 
 
   // ---------------------------------------------------------------------------
-  // Administration (users, roles, kitchen partner approvals, audit log)
+  // Management (users, roles, kitchen partner approvals, audit log)
   // ---------------------------------------------------------------------------
 
   /** Remove a user created during a registration that failed part-way. */
@@ -880,42 +861,7 @@ async saveKitchenPartnerDocuments(partnerId, files) {
     }));
   },
 
-  async getAdminStats() {
-    if (!supabase) {
-      const users = Array.from(memUsersById.values());
-      const partners = Array.from(memPartnersById.values());
-      const usersByRole = {};
-      users.forEach((u) => { usersByRole[u.role] = (usersByRole[u.role] || 0) + 1; });
-      const partnersByStatus = {};
-      partners.forEach((p) => { partnersByStatus[p.status] = (partnersByStatus[p.status] || 0) + 1; });
-      return {
-        totalUsers: users.length,
-        activeUsers: users.filter((u) => u.active).length,
-        usersByRole,
-        totalPartners: partners.length,
-        partnersByStatus,
-      };
-    }
-    const [{ data: users, error: uErr }, { data: partners, error: pErr }] = await Promise.all([
-      supabase.from('users').select('is_active, roles(name)'),
-      supabase.from('kitchen_partners').select('status'),
-    ]);
-    if (uErr || pErr) throw new Error('Failed to load admin statistics.', { cause: uErr || pErr });
-    const usersByRole = {};
-    (users || []).forEach((u) => {
-      const name = mapSupabaseUserRow({ ...u, id: '', is_active: u.is_active }).role;
-      usersByRole[name] = (usersByRole[name] || 0) + 1;
-    });
-    const partnersByStatus = {};
-    (partners || []).forEach((p) => { partnersByStatus[p.status] = (partnersByStatus[p.status] || 0) + 1; });
-    return {
-      totalUsers: (users || []).length,
-      activeUsers: (users || []).filter((u) => u.is_active).length,
-      usersByRole,
-      totalPartners: (partners || []).length,
-      partnersByStatus,
-    };
-  },
+
 };
 
 module.exports = repository;

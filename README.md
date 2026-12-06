@@ -17,12 +17,11 @@ The console prints the demo password (set `DEMO_PASSWORD` to fix it, `DEMO_SEED=
 
 | Role | Demo login | Lands on |
 |------|-----------|----------|
-| Administrator | printed on start, or `ADMIN_EMAIL` | `/dashboard/admin` |
-| Central Operations Manager | `ops@jjk.demo` | `/app`: dashboard, orders, menu, kitchens, reports, feedback |
+| Central Operations Manager | `ops@jjk.demo` | `/app`: dashboard, orders, partner applications, kitchens, menu, users & roles, reports, feedback, audit log |
 | Kitchen Manager / Partner | `kitchen@jjk.demo` | `/app`: order board, kitchen settings, reports |
 | Kitchen Staff | `staff@jjk.demo` | `/app`: order board |
 | Fulfilment Operator | `driver@jjk.demo` | `/app`: deliveries and handovers |
-| Viewer / Auditor | `auditor@jjk.demo` | `/app`: read-only dashboard, orders, reports |
+| Viewer / Auditor | `auditor@jjk.demo` | `/app`: read-only dashboard, orders, reports, audit log |
 | Customer | `customer@jjk.demo` | `/app`: order food, track orders, my details |
 
 | Page | URL |
@@ -30,7 +29,6 @@ The console prints the demo password (set `DEMO_PASSWORD` to fix it, `DEMO_SEED=
 | Log in | `/` |
 | Sign up (customer or kitchen partner) | `/signup.html` |
 | Role workspace | `/app` |
-| Admin console (ADMIN only) | `/dashboard/admin` |
 
 ### Demo script (about 3 minutes)
 1. **Customer:** pick *Soweto*, add items, choose Delivery, place the order and pay (sandbox).
@@ -46,7 +44,7 @@ The console prints the demo password (set `DEMO_PASSWORD` to fix it, `DEMO_SEED=
 |----------|---------|
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Supabase PostgreSQL + Storage. Leave empty for the in-memory store. |
 | `JWT_SECRET` | 32+ characters. If unset, a random secret is used and sessions reset on restart. |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME`, `ADMIN_PHONE` | First administrator. Created on startup, or the existing account is promoted to ADMIN. |
+| `OPS_EMAIL`, `OPS_PASSWORD`, `OPS_NAME`, `OPS_PHONE` | First Central Operations Manager. Created on startup, or the existing account is promoted. Needed with Supabase, so someone can approve kitchen partners and give staff their roles. |
 | `PORT` | Defaults to 3000. |
 
 ## Database (Supabase)
@@ -61,18 +59,19 @@ All three are already applied to the linked Supabase project. Every table has RL
 so only the server (using the service-role key) can read or write. Money is stored in integer cents (ZAR).
 
 After switching to Supabase there are no demo accounts. To get a kitchen live: an applicant signs up as a
-kitchen partner; an admin moves them through *Under review → Approved → Active* (the applicant becomes Kitchen
-Manager); the admin creates Kitchen Staff / Fulfilment / Operations users in *Users & roles*; the kitchen manager
+kitchen partner; an operations manager (set `OPS_EMAIL`/`OPS_PASSWORD`) moves them through *Under review → Approved → Active*
+under *Partner applications* (the applicant becomes Kitchen Manager); the operations manager creates Kitchen Staff /
+Fulfilment / Auditor users in *Users & roles*; the kitchen manager
 adds staff by email on their *Kitchen* page.
 
 ## Architecture
 
 ```
-Browser (index/signup, app.html + app.js, admin.html + admin.js)
+Browser (index/signup, app.html + app.js + ui.css)
    │  JSON over HTTPS, HttpOnly JWT cookie, X-Requested-With CSRF check
 Express (server.js)
    ├─ /api/auth/*   login, register, reset, session
-   ├─ /api/admin/*  src/routes/admin.js   → src/admin/rules.js
+   ├─ /api/management/*  src/routes/management.js → src/domain/roles.js
    └─ /api/*        src/routes/app.js     → src/services/ordering.js → src/domain/orders.js (pure rules)
                                              └─ src/db/store.js (Supabase or in-memory)
 Supabase PostgreSQL + Storage (service role, server-side only)
@@ -94,7 +93,7 @@ PLACED → PAYMENT_CONFIRMED → ACCEPTED → PREPARING → QUALITY_CHECKED → 
 | Start preparing, quality check, ready for collection | Kitchen Manager or Staff |
 | Claim delivery, out for delivery, delivery handover | Fulfilment Operator (the one who claimed it) |
 | Collection handover | Kitchen or Fulfilment |
-| Reassign kitchen, assign driver, refunds | Operations Manager / Admin |
+| Reassign kitchen, assign driver, refunds | Operations Manager |
 | Read everything | Viewer / Auditor (no changes) |
 
 Business rules: completion requires a recorded handover recipient. A quality check that fails keeps the order in
@@ -115,7 +114,7 @@ their phone number or address. A driver sees the address only after claiming the
 |--------|----------|-----|
 | GET | `/catalog/areas`, `/catalog/menu?area=` | Public |
 | GET | `/menu` | Staff roles |
-| POST/PATCH | `/menu/categories[/:id]`, `/menu/items[/:id]` | Ops, Admin |
+| POST/PATCH | `/menu/categories[/:id]`, `/menu/items[/:id]` | Ops |
 | GET | `/orders?status=&search=&kitchenId=&sort=` | Scoped by role |
 | POST | `/orders` `{ serviceArea, fulfilmentMethod, deliveryAddress?, notes?, items:[{menuItemId, quantity, notes?}] }` | Customer |
 | GET | `/orders/:id` | Scoped by role |
@@ -131,35 +130,36 @@ their phone number or address. A driver sees the address only after claiming the
 | GET/PUT | `/me/profile` | Customer |
 | GET | `/dashboard`, `/reports?from=&to=`, `/feedback`, `/operators` | Role-dependent |
 
-## Admin module
+## Management (users, roles, kitchen partners, audit)
 
-The UI is `admin.html`, `admin.js` and `admin.css`. The API is `src/routes/admin.js`, mounted at `/api/admin`. The business rules are in `src/admin/rules.js`.
+Central Operations Managers run this from the operations workspace (`/app` → *Partner applications*,
+*Users & roles*, *Audit log*). The API is `src/routes/management.js`, mounted at `/api/management`, with the rules in
+`src/domain/roles.js`. The `ADMIN` role still exists in the database and has the same access, but there is no separate admin console.
 
 | Method | Endpoint | Who |
 |--------|----------|-----|
-| GET | `/api/admin/overview` | ADMIN |
-| GET | `/api/admin/roles` | ADMIN |
-| GET/POST | `/api/admin/users` (`?search=&role=&status=`) | ADMIN |
-| PATCH | `/api/admin/users/:id/role` `{ role }` | ADMIN |
-| PATCH | `/api/admin/users/:id/status` `{ active }` | ADMIN |
-| GET | `/api/admin/partners` (`?search=&status=`) | ADMIN |
-| GET | `/api/admin/partners/:id` | ADMIN |
-| PATCH | `/api/admin/partners/:id/status` `{ status, notes }` | ADMIN |
-| GET | `/api/admin/partners/:id/documents/:docId` | ADMIN |
-| GET | `/api/admin/audit-logs` (`?action=&limit=`) | ADMIN, VIEWER_AUDITOR |
+| GET | `/api/management/roles` | Ops |
+| GET/POST | `/api/management/users` (`?search=&role=&status=`) | Ops |
+| PATCH | `/api/management/users/:id/role` `{ role }` | Ops |
+| PATCH | `/api/management/users/:id/status` `{ active }` | Ops |
+| GET | `/api/management/partners` (`?search=&status=`) | Ops |
+| GET | `/api/management/partners/:id` | Ops |
+| PATCH | `/api/management/partners/:id/status` `{ status, notes }` | Ops |
+| GET | `/api/management/partners/:id/documents/:docId` | Ops |
+| GET | `/api/management/audit-logs` (`?action=&limit=`) | Ops, Viewer / Auditor |
 
 Business rules enforced on the server:
-- **Kitchen lifecycle:** `APPLIED → UNDER_REVIEW → APPROVED → ACTIVE ⇄ SUSPENDED`, and any non-closed status can go to `CLOSED`. Invalid jumps return `409`. Rejecting an application requires a reason.
+- **Kitchen lifecycle:** `APPLIED → UNDER_REVIEW → APPROVED → ACTIVE ⇄ SUSPENDED`, and any status can move to `CLOSED`. Invalid jumps return `409`. Rejecting an application requires a reason.
 - On approval, the applicant's account is promoted from `CUSTOMER` to `KITCHEN_MANAGER`.
-- Changing a user's role or deactivating them bumps their `token_version`, which signs them out everywhere at once.
-- An admin cannot demote or deactivate themselves, and the last active admin cannot be removed.
-- Every admin action is written to the audit log.
-- Partner documents are served to admins only (in-memory mode streams the file; Supabase mode uses a 60-second signed URL).
+- Changing a user's role or deactivating them signs them out everywhere at once.
+- Nobody can change their own role or deactivate themselves. `ADMIN` accounts cannot be changed and the `ADMIN` role cannot be assigned from the app. The last active operations manager cannot be removed.
+- Every management action is written to the audit log.
+- Partner documents can be opened by operations managers only (60-second signed URLs on Supabase).
 
 ## Tests
 
 ```bash
-npm test     # node:test: pricing, validation, eligibility, permissions, transitions, admin API,
+npm test     # node:test: pricing, validation, eligibility, permissions, transitions, management API,
              # and full delivery / collection / rejection-refund journeys against the in-memory store
 npm run lint
 ```
@@ -183,4 +183,4 @@ docker run -p 3000:3000 --env-file .env jjk-cloud-kitchen
 ## Branching
 
 - `main`: stable, demo-ready code.
-- Feature branches (for example the admin module branch) are merged into `main` via pull request after `npm test` passes.
+- Feature branches are merged into `main` via pull request after `npm test` passes.

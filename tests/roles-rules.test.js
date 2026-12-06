@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const rules = require('../src/admin/rules');
+const rules = require('../src/domain/roles');
 
 test('partner lifecycle allows only forward/valid transitions', () => {
   assert.ok(rules.canTransitionPartner('APPLIED', 'UNDER_REVIEW'));
@@ -30,12 +30,16 @@ test('role validation accepts the 7 system roles only', () => {
   assert.equal(rules.isValidRole(undefined), false);
 });
 
-test('admin cannot remove own admin access or the last admin', () => {
+test('managers cannot change themselves, admins, or grant ADMIN; one ops manager must remain', () => {
+  const ops = { id: 'o1', role: 'CENTRAL_OPERATIONS_MANAGER', active: true };
+  const staff = { id: 's1', role: 'KITCHEN_STAFF', active: true };
   const admin = { id: 'a1', role: 'ADMIN', active: true };
-  assert.match(rules.checkUserChange({ actorId: 'a1', target: admin, nextRole: 'CUSTOMER', activeAdminCount: 3 }), /your own/);
-  assert.match(rules.checkUserChange({ actorId: 'a1', target: admin, nextActive: false, activeAdminCount: 3 }), /your own/);
-  assert.match(rules.checkUserChange({ actorId: 'a2', target: admin, nextActive: false, activeAdminCount: 1 }), /At least one/);
-  assert.equal(rules.checkUserChange({ actorId: 'a2', target: admin, nextActive: false, activeAdminCount: 2 }), null);
-  assert.equal(rules.checkUserChange({ actorId: 'a2', target: { id: 'c', role: 'CUSTOMER', active: true }, nextRole: 'KITCHEN_STAFF', activeAdminCount: 1 }), null);
-  assert.equal(rules.checkUserChange({ actorId: 'a1', target: null }), 'User not found.');
+  assert.match(rules.checkUserChange({ actorId: 'o1', target: ops, nextActive: false, activeOpsManagerCount: 3 }), /your own/);
+  assert.match(rules.checkUserChange({ actorId: 'o1', target: admin, nextActive: false, activeOpsManagerCount: 3 }), /Administrator accounts/);
+  assert.match(rules.checkUserChange({ actorId: 'o1', target: staff, nextRole: 'ADMIN', activeOpsManagerCount: 3 }), /cannot be assigned/);
+  assert.match(rules.checkUserChange({ actorId: 'o2', target: ops, nextRole: 'CUSTOMER', activeOpsManagerCount: 1 }), /At least one/);
+  assert.equal(rules.checkUserChange({ actorId: 'o2', target: ops, nextActive: false, activeOpsManagerCount: 2 }), null);
+  assert.equal(rules.checkUserChange({ actorId: 'o1', target: staff, nextRole: 'FULFILMENT_OPERATOR', activeOpsManagerCount: 1 }), null);
+  assert.equal(rules.checkUserChange({ actorId: 'o1', target: null }), 'User not found.');
+  assert.deepEqual(rules.MANAGEMENT_ROLES, ['ADMIN', 'CENTRAL_OPERATIONS_MANAGER']);
 });

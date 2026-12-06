@@ -113,8 +113,8 @@ function createOrderingService({ repo }) {
     };
   }
 
-  // ---------------------------------------------------------------- Menu administration
-  async function adminMenu(user) {
+  // ---------------------------------------------------------------- Menu management
+  async function staffMenu(user) {
     requireRoles(user, [...READ_ALL_ROLES, ...KITCHEN_ROLES]);
     const [categories, items] = await Promise.all([
       store.list('menu_categories', { orderBy: 'sort_order', ascending: true }),
@@ -655,7 +655,7 @@ function createOrderingService({ repo }) {
     const email = str(body && body.email, 254).toLowerCase();
     const staff = email ? await repo.findUserByEmail(email) : null;
     if (!staff || !staff.active || staff.role !== 'KITCHEN_STAFF') {
-      throw new AppError(400, 'No active Kitchen Staff account with that email. Ask an administrator to create one.', { email: 'Not found.' });
+      throw new AppError(400, 'No active Kitchen Staff account with that email. Ask an operations manager to create one.', { email: 'Not found.' });
     }
     if (await store.get('kitchen_members', { kitchen_id: kitchenId, user_id: staff.id })) return { added: false };
     await store.insert('kitchen_members', { kitchen_id: kitchenId, user_id: staff.id });
@@ -719,7 +719,7 @@ function createOrderingService({ repo }) {
   }
 
   return {
-    serviceAreas, menuForArea, adminMenu, saveCategory, saveMenuItem,
+    serviceAreas, menuForArea, staffMenu, saveCategory, saveMenuItem,
     createOrder, payOrder, getOrder, listOrders, transition, qualityCheck, assignDelivery,
     eligibleKitchensForOrder, reassign, addFeedback, listFeedback,
     myKitchens, updateKitchen, setItemAvailability, addStaff, removeStaff,
