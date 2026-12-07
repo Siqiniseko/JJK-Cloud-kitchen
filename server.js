@@ -721,6 +721,104 @@ app.post('/api/auth/logout', verifyCsrfForMutation, async (req, res) => {
   return res.status(200).json({ message: 'Signed out successfully.' });
 });
 
+// PUT /api/me/account — A signed-in user changes their own name, email and phone.
+// Changing the email (the sign-in name) needs the current password.
+app.put('/api/me/account', checkRateLimit, verifyCsrfForMutation, requireAuth, async (req, res) => {
+  try {
+    const user = req.authSession.user;
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const fullName = typeof body.fullName === 'string' ? body.fullName.trim().replace(/\s+/g, ' ') : '';
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const phoneNumber = typeof body.phoneNumber === 'string' ? body.phoneNumber.trim() : '';
+    const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+    const emailChanged = email !== String(user.email || '').toLowerCase();
+
+    const fieldErrors = {};
+    if (fullName.length < 2 || fullName.length > 80) fieldErrors.fullName = 'Enter your full name (2 to 80 characters).';
+    if (!EMAIL_PATTERN.test(email) || email.length > 254) fieldErrors.email = 'Enter a valid email address.';
+    if (!isValidPhoneNumber(phoneNumber)) fieldErrors.phoneNumber = 'Enter a valid phone number, e.g. 071 234 5678.';
+    if (emailChanged && !fieldErrors.email) {
+      if (!currentPassword) {
+        fieldErrors.currentPassword = 'Enter your current password to change your email.';
+      } else if (!(await bcrypt.compare(currentPassword, user.passwordHash))) {
+        fieldErrors.currentPassword = 'That password is not correct.';
+      }
+    }
+    if (Object.keys(fieldErrors).length > 0) {
+      return res.status(400).json({ error: 'Please check the highlighted details.', fieldErrors });
+    }
+
+    let updated;
+    try {
+      updated = await repo.updateUserContact(user.id, { fullName, email, phoneNumber });
+    } catch (err) {
+      if (err && err.code === 'DUPLICATE_EMAIL') {
+        return res.status(409).json({
+          error: 'Another account already uses that email.',
+          fieldErrors: { email: 'Another account already uses that email.' },
+        });
+      }
+      throw err;
+    }
+    if (!updated) return res.status(404).json({ error: 'Account not found.' });
+
+    const changed = [
+      fullName !== user.fullName && 'name',
+      emailChanged && 'email',
+      phoneNumber !== user.phoneNumber && 'phone',
+    ].filter(Boolean);
+    await repo.recordAudit(
+      user.id,
+      'ACCOUNT_DETAILS_UPDATED',
+      user.id,
+      changed.length ? `Changed ${changed.join(', ')}${emailChanged ? ` (email was ${user.email})` : ''}` : 'No changes'
+    );
+    return res.status(200).json({ message: 'Your details have been updated.', user: toUserDto(updated) });
+  } catch (err) {
+    console.error('Account update error:', err instanceof Error ? err.message : 'Unknown error');
+    return res.status(500).json({ error: 'Unable to update your details right now. Please try again.' });
+  }
+});
+
+// PUT /api/me/password — Change password while signed in. Signs out every other session
+// (token_version bump) and gives this browser a fresh session cookie.
+app.put('/api/me/password', checkRateLimit, verifyCsrfForMutation, requireAuth, async (req, res) => {
+  try {
+    const { user, decoded } = req.authSession;
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+
+    const fieldErrors = {};
+    if (!currentPassword) {
+      fieldErrors.currentPassword = 'Enter your current password.';
+    } else if (!(await bcrypt.compare(currentPassword, user.passwordHash))) {
+      fieldErrors.currentPassword = 'That password is not correct.';
+    }
+    const newError = passwordError(newPassword);
+    if (newError) fieldErrors.newPassword = newError;
+    else if (currentPassword && newPassword === currentPassword) fieldErrors.newPassword = 'Choose a password different from your current one.';
+    if (Object.keys(fieldErrors).length > 0) {
+      return res.status(400).json({ error: 'Please check the highlighted details.', fieldErrors });
+    }
+
+    const newHash = await bcrypt.hash(newPassword, 12);
+    const updated = await repo.updateUserPasswordAndBumpVersion(user.id, newHash, user.tokenVersion + 1);
+    if (!updated) return res.status(404).json({ error: 'Account not found.' });
+    await repo.recordAudit(user.id, 'PASSWORD_CHANGED', user.id, 'Password changed while signed in; other sessions signed out');
+
+    // Keep this browser signed in for the rest of its current session length.
+    const remaining = decoded.exp ? decoded.exp - Math.floor(Date.now() / 1000) : JWT_DEFAULT_SECONDS;
+    const ttlSeconds = Math.max(300, Math.min(remaining, JWT_REMEMBER_SECONDS));
+    const fresh = await repo.findUserById(user.id);
+    setSessionCookie(req, res, issueToken(fresh, ttlSeconds), ttlSeconds);
+    return res.status(200).json({ message: 'Your password has been changed.' });
+  } catch (err) {
+    console.error('Password change error:', err instanceof Error ? err.message : 'Unknown error');
+    return res.status(500).json({ error: 'Unable to change your password right now. Please try again.' });
+  }
+});
+
 // GET /api/admin/applications — Kitchen partner applications for the admin page
 // (admin and operations managers). Documents open through /api/management/partners/:id/documents/:docId.
 app.get('/api/admin/applications', requireRole(...MANAGEMENT_ROLES), async (_req, res) => {

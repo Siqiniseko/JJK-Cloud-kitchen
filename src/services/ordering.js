@@ -674,17 +674,42 @@ function createOrderingService({ repo }) {
   // ---------------------------------------------------------------- Customer profile
   async function getProfile(user) {
     const c = await store.get('customers', { user_id: user.id });
-    return { fullName: user.fullName, email: user.email, phoneNumber: user.phoneNumber, defaultAddress: c ? c.default_address : null, serviceArea: c ? c.service_area : null };
+    return {
+      fullName: user.fullName, email: user.email, phoneNumber: user.phoneNumber,
+      defaultAddress: c ? c.default_address : null, serviceArea: c ? c.service_area : null,
+      preferredMethod: c && c.preferred_method ? c.preferred_method : null,
+      memberSince: user.createdAt || null,
+    };
   }
+
+  const METHODS = ['COLLECTION', 'DELIVERY'];
 
   async function updateProfile(user, body) {
     requireRoles(user, ['CUSTOMER']);
-    const defaultAddress = str(body && body.defaultAddress, 300);
-    const serviceArea = str(body && body.serviceArea, 120);
-    await store.upsert('customers', {
+    const b = body && typeof body === 'object' ? body : {};
+    const defaultAddress = str(b.defaultAddress, 300);
+    const serviceArea = str(b.serviceArea, 120);
+    const preferredMethod = str(b.preferredMethod, 20).toUpperCase();
+    if (preferredMethod && !METHODS.includes(preferredMethod)) {
+      throw new AppError(400, 'Please check your details.', { preferredMethod: 'Choose collection or delivery.' });
+    }
+    if (preferredMethod === 'DELIVERY' && defaultAddress.length > 0 && defaultAddress.length < 5) {
+      throw new AppError(400, 'Please check your details.', { defaultAddress: 'Enter at least 5 characters.' });
+    }
+    const row = {
       user_id: user.id, full_name: user.fullName, phone_number: user.phoneNumber,
       default_address: defaultAddress || null, service_area: serviceArea || null,
-    }, 'user_id');
+      preferred_method: preferredMethod || null,
+    };
+    try {
+      await store.upsert('customers', row, 'user_id');
+    } catch (err) {
+      // Database without migration 006 yet: save everything except the preferred method.
+      if (!/preferred_method/.test(String(err && err.message))) throw err;
+      delete row.preferred_method;
+      await store.upsert('customers', row, 'user_id');
+    }
+    await audit(user, 'CUSTOMER_PROFILE_UPDATED', user.id, 'Delivery preferences updated');
     return getProfile(user);
   }
 

@@ -393,6 +393,45 @@ const repository = {
     return mapSupabaseUserRow(data);
   },
 
+  /**
+   * Change a user's own name, email and phone. Throws code DUPLICATE_EMAIL when the email
+   * belongs to another account. The customers row keeps a copy of name and phone, so it is synced.
+   */
+  async updateUserContact(userId, { fullName, email, phoneNumber }) {
+    const now = new Date().toISOString();
+    const duplicate = () => {
+      const err = new Error('Duplicate email');
+      err.code = 'DUPLICATE_EMAIL';
+      return err;
+    };
+    if (!supabase) {
+      const user = memUsersById.get(userId);
+      if (!user) return null;
+      const other = memUsersByEmail.get(email);
+      if (other && other.id !== userId) throw duplicate();
+      if (user.email !== email) {
+        memUsersByEmail.delete(user.email);
+        memUsersByEmail.set(email, user);
+        if (user.partnerApplication) user.partnerApplication.contactEmail = email;
+      }
+      Object.assign(user, { fullName, email, phoneNumber, updatedAt: now });
+    } else {
+      const { error } = await supabase
+        .from('users')
+        .update({ full_name: fullName, email, phone_number: phoneNumber, updated_at: now })
+        .eq('id', userId);
+      if (error) {
+        if (error.code === '23505') throw duplicate();
+        console.error('Supabase updateUserContact error:', error.message);
+        throw new Error('Failed to update contact details.', { cause: error });
+      }
+    }
+    if (await store.get('customers', { user_id: userId })) {
+      await store.update('customers', { user_id: userId }, { full_name: fullName, phone_number: phoneNumber, updated_at: now });
+    }
+    return repository.findUserById(userId);
+  },
+
   async saveResetCode(email, codeHash, expiresAtMs) {
     if (!supabase) {
       memResetRequests.set(email, { codeHash, expiresAt: expiresAtMs, attempts: 0 });

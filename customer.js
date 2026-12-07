@@ -147,8 +147,14 @@
       var term = search.value.trim().toLowerCase();
       var open = menuData.kitchens.filter(function (k) { return k.acceptingOrders; });
       var kids = [el('p', { className: 'ws-kitchens', text: open.length
-        ? open.length + ' kitchen' + (open.length > 1 ? 's' : '') + ' cooking in ' + menuData.serviceArea + ': ' + open.map(function (k) { return k.name; }).join(', ')
-        : 'No kitchens in ' + menuData.serviceArea + ' are taking orders right now.' })];
+        ? open.length + ' kitchen' + (open.length > 1 ? 's' : '') + ' cooking in ' + menuData.serviceArea + ' right now.'
+        : 'No kitchens in ' + menuData.serviceArea + ' are taking orders right now. You can still look at the menu.' }),
+        el('ul', { className: 'ws-kitchen-list', attrs: { 'aria-label': 'Kitchens in this area' } }, menuData.kitchens.map(function (k) {
+          return el('li', { className: k.acceptingOrders ? 'is-open' : 'is-closed' }, [
+            el('strong', { text: k.name }),
+            el('span', { text: (k.acceptingOrders ? 'Open' : 'Not taking orders') + (k.operatingHours ? ' · Hours ' + k.operatingHours : k.acceptingOrders ? ' · All day' : '') }),
+          ]);
+        }))];
       var shown = 0;
       menuData.categories.forEach(function (c) {
         var items = c.items.filter(function (i) { return !term || (i.name + ' ' + (i.description || '') + ' ' + c.name).toLowerCase().indexOf(term) >= 0; });
@@ -329,6 +335,8 @@
           if (saved.method === 'DELIVERY' || saved.method === 'COLLECTION') cart.method = saved.method;
           if (typeof saved.notes === 'string') cart.notes = saved.notes;
         }
+        // An empty cart starts with the customer's saved collection/delivery choice.
+        if ((!saved || !saved.items || !saved.items.length) && profile.preferredMethod) cart.method = profile.preferredMethod;
       }
       if (!cart.area && profile.serviceArea && areas.indexOf(profile.serviceArea) >= 0) cart.area = profile.serviceArea;
       if (!cart.address && profile.defaultAddress) cart.address = profile.defaultAddress;
@@ -347,10 +355,19 @@
     // Same as Home: on refresh, reuse what is on screen instead of flashing "Loading…".
     var list = $(':scope > .ws-myorders-list', main);
     var tabs = list ? $('.ws-tabs', main) : null;
-    if (!list || !tabs) {
+    var search = list ? $('[data-order-search]', main) : null;
+    var sort = list ? $('[data-order-sort]', main) : null;
+    if (!list || !tabs || !search || !sort) {
       list = el('div', { className: 'ws-order-list ws-myorders-list' }, [el('p', { className: 'ws-empty', text: 'Loading your orders…' })]);
       tabs = el('div', { className: 'ws-tabs', attrs: { role: 'tablist', 'aria-label': 'Which orders' } });
-      main.replaceChildren(header('TRACKING', 'My orders', 'Follow each order from the kitchen to your door.', tabs), list);
+      search = input({ type: 'search', placeholder: 'Order number, kitchen or dish', 'aria-label': 'Search your orders', 'data-order-search': '' });
+      search.value = state.orderSearch || '';
+      sort = select([['newest', 'Newest first'], ['oldest', 'Oldest first'], ['highest', 'Highest total'], ['lowest', 'Lowest total']],
+        state.orderSort || 'newest', { 'aria-label': 'Sort orders', 'data-order-sort': '' });
+      main.replaceChildren(
+        header('TRACKING', 'My orders', 'Follow each order from the kitchen to your door.', tabs),
+        el('div', { className: 'ws-tools ws-order-tools' }, [field('Search', search), field('Sort by', sort)]),
+        list);
     }
 
     return api('/api/orders').then(function (d) {
@@ -366,50 +383,226 @@
             attrs: { type: 'button', role: 'tab', 'aria-selected': String(filter === t[0]) },
             on: { click: function () { filter = t[0]; state.orderFilter = filter; render(); } } });
         }));
-        var orders = groups[filter];
+        var term = search.value.trim().toLowerCase();
+        var orders = groups[filter].filter(function (o) {
+          if (!term) return true;
+          var text = [o.orderNumber, o.kitchen && o.kitchen.name, A.humanize(o.status), o.fulfilmentMethod]
+            .concat((o.items || []).map(function (i) { return i.name; })).join(' ').toLowerCase();
+          return text.indexOf(term) >= 0;
+        });
+        var by = sort.value;
+        orders.sort(function (a, b) {
+          if (by === 'highest') return b.totalCents - a.totalCents;
+          if (by === 'lowest') return a.totalCents - b.totalCents;
+          var diff = new Date(a.createdAt) - new Date(b.createdAt);
+          return by === 'oldest' ? diff : -diff;
+        });
         list.replaceChildren.apply(list, orders.length ? orders.map(function (o) { return orderCard(o, customerQuick(o)); }) : [
-          el('div', { className: 'ws-empty' }, [
-            el('p', { text: !d.orders.length ? "You haven't ordered yet." : filter === 'active' ? 'No orders in progress.' : 'No past orders yet.' }),
-            btn('Order food', function () { show('order'); }, 'is-primary'),
-          ]),
+          term && groups[filter].length
+            ? el('div', { className: 'ws-empty' }, [
+                el('p', { text: 'No orders match "' + search.value.trim() + '".' }),
+                btn('Clear search', function () { search.value = ''; state.orderSearch = ''; render(); }),
+              ])
+            : el('div', { className: 'ws-empty' }, [
+                el('p', { text: !d.orders.length ? "You haven't ordered yet." : filter === 'active' ? 'No orders in progress.' : 'No past orders yet.' }),
+                btn('Order food', function () { show('order'); }, 'is-primary'),
+              ]),
         ]);
       }
+      // Listeners are added once per screen; each refresh points them at the latest orders.
+      search.oninput = function () { state.orderSearch = search.value; render(); };
+      sort.onchange = function () { state.orderSort = sort.value; render(); };
       render();
     }).catch(fail);
   }
 
   // ---- My details
-  function viewProfile(main) {
-    var addr = textarea({ maxlength: '300', placeholder: 'Street address, complex/unit, landmark', rows: '3' });
+  // A labelled input with room for its own error message under it.
+  function formRow(label, control, hint) {
+    var err = el('p', { className: 'ws-field-error', attrs: { role: 'alert' } });
+    err.hidden = true;
+    var row = el('label', { className: 'ws-field' }, [label, control, hint ? el('span', { className: 'ws-hint', text: hint }) : null, err].filter(Boolean));
+    return { row: row, control: control, setError: function (msg) {
+      err.textContent = msg || '';
+      err.hidden = !msg;
+      if (msg) control.setAttribute('aria-invalid', 'true'); else control.removeAttribute('aria-invalid');
+    } };
+  }
+
+  function showFieldErrors(rows, e) {
+    var errors = (e && e.fieldErrors) || {};
+    var first = null;
+    Object.keys(rows).forEach(function (k) {
+      rows[k].setError(errors[k] || '');
+      if (errors[k] && !first) first = rows[k].control;
+    });
+    if (first) first.focus();
+    return Boolean(first);
+  }
+
+  function busy(button, on, label) {
+    button.disabled = on;
+    if (on) { button.dataset.label = button.textContent; button.textContent = label; } else if (button.dataset.label) button.textContent = button.dataset.label;
+  }
+
+  function contactCard(p) {
+    var rows = {
+      fullName: formRow('Full name', input({ maxlength: '80', autocomplete: 'name', required: '' })),
+      email: formRow('Email', input({ type: 'email', maxlength: '254', autocomplete: 'email', required: '' }), 'You sign in with this email.'),
+      phoneNumber: formRow('Phone number', input({ type: 'tel', maxlength: '25', autocomplete: 'tel', required: '' }), 'Kitchens and drivers use this to reach you about an order.'),
+      currentPassword: formRow('Current password', input({ type: 'password', maxlength: '128', autocomplete: 'current-password' }), 'Needed because you are changing your sign-in email.'),
+    };
+    var original = { fullName: p.fullName || '', email: p.email || '', phoneNumber: p.phoneNumber || '' };
+    function fill() {
+      rows.fullName.control.value = original.fullName;
+      rows.email.control.value = original.email;
+      rows.phoneNumber.control.value = original.phoneNumber;
+      rows.currentPassword.control.value = '';
+      Object.keys(rows).forEach(function (k) { rows[k].setError(''); });
+      update();
+    }
+    function emailChanged() { return rows.email.control.value.trim().toLowerCase() !== original.email.toLowerCase(); }
+    function dirty() {
+      return rows.fullName.control.value.trim() !== original.fullName || emailChanged() || rows.phoneNumber.control.value.trim() !== original.phoneNumber;
+    }
+    function update() {
+      rows.currentPassword.row.hidden = !emailChanged();
+      save.disabled = !dirty();
+      cancel.hidden = !dirty();
+    }
+    var save = btn('Save changes', submit, 'is-primary');
+    var cancel = btn('Undo changes', fill);
+    var form = el('form', { className: 'ws-form', attrs: { novalidate: '' }, on: { submit: function (e) { e.preventDefault(); submit(); }, input: update } }, [
+      rows.fullName.row, rows.email.row, rows.phoneNumber.row, rows.currentPassword.row,
+      el('div', { className: 'ui-actions' }, [save, cancel]),
+    ]);
+    function submit() {
+      if (!dirty()) return;
+      var body = {
+        fullName: rows.fullName.control.value.trim(),
+        email: rows.email.control.value.trim(),
+        phoneNumber: rows.phoneNumber.control.value.trim(),
+      };
+      // Quick checks here; the server checks everything again.
+      var local = {};
+      if (body.fullName.length < 2) local.fullName = 'Enter your full name.';
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(body.email)) local.email = 'Enter a valid email address.';
+      if (body.phoneNumber.replace(/\D/g, '').length < 9) local.phoneNumber = 'Enter a valid phone number, e.g. 071 234 5678.';
+      if (emailChanged()) {
+        body.currentPassword = rows.currentPassword.control.value;
+        if (!body.currentPassword) local.currentPassword = 'Enter your current password to change your email.';
+      }
+      if (showFieldErrors(rows, { fieldErrors: local })) return;
+      busy(save, true, 'Saving…');
+      api('/api/me/account', { method: 'PUT', body: body }).then(function (d) {
+        state.me = d.user;
+        $('[data-me-name]').textContent = d.user.fullName;
+        $('[data-me-email]').textContent = d.user.email + ' · ' + A.humanize(d.user.role);
+        original = { fullName: d.user.fullName, email: d.user.email, phoneNumber: d.user.phoneNumber };
+        busy(save, false);
+        fill();
+        toast(body.email.toLowerCase() !== p.email.toLowerCase() ? 'Saved. Use ' + d.user.email + ' next time you sign in.' : 'Your contact details have been saved.');
+        p.email = d.user.email;
+      }).catch(function (e) {
+        busy(save, false);
+        update();
+        if (!showFieldErrors(rows, e)) fail(e);
+      });
+    }
+    fill();
+    return el('div', { className: 'ui-card' }, [
+      el('h2', { text: 'Contact details' }),
+      el('p', { className: 'ui-muted', text: 'Keep these up to date so we can reach you about your orders.' }),
+      form,
+    ]);
+  }
+
+  function preferencesCard(p, areas) {
     var areaSel = select([['', 'No preference']], '', { 'aria-label': 'Preferred area' });
-    main.replaceChildren(header('ACCOUNT', 'My details', 'Saved details fill in your next order for you.'));
+    areas.concat(p.serviceArea && areas.indexOf(p.serviceArea) < 0 ? [p.serviceArea] : []).forEach(function (a) {
+      var o = el('option', { text: a, attrs: { value: a } }); if (a === p.serviceArea) o.selected = true; areaSel.appendChild(o);
+    });
+    var method = p.preferredMethod || '';
+    var seg = el('div', { className: 'ws-segment ws-segment-3', attrs: { role: 'radiogroup', 'aria-label': 'Collect or delivery' } }, [['', 'No preference'], ['COLLECTION', 'Collect'], ['DELIVERY', 'Delivery']].map(function (m) {
+      var r = input({ type: 'radio', name: 'pref-method', value: m[0] });
+      r.checked = method === m[0];
+      r.addEventListener('change', function () { method = m[0]; });
+      return el('label', {}, [r, m[1]]);
+    }));
+    var rows = { defaultAddress: formRow('Default delivery address', textarea({ maxlength: '300', placeholder: 'Street address, complex/unit, landmark', rows: '3', autocomplete: 'street-address' })) };
+    rows.defaultAddress.control.value = p.defaultAddress || '';
+    var save = btn('Save preferences', function () {
+      var address = rows.defaultAddress.control.value.trim();
+      if (method === 'DELIVERY' && address.length < 5 && showFieldErrors(rows, { fieldErrors: { defaultAddress: 'Add your delivery address (at least 5 characters).' } })) return;
+      busy(save, true, 'Saving…');
+      api('/api/me/profile', { method: 'PUT', body: { defaultAddress: address, serviceArea: areaSel.value, preferredMethod: method } }).then(function (saved) {
+        showFieldErrors(rows, {});
+        cart.address = saved.defaultAddress || cart.address;
+        if (!cart.items.size) {
+          if (saved.serviceArea) cart.area = saved.serviceArea;
+          if (saved.preferredMethod) cart.method = saved.preferredMethod;
+          saveCart();
+        }
+        toast('Your preferences have been saved.');
+      }).catch(function (e) { if (!showFieldErrors(rows, e)) fail(e); }).finally(function () { busy(save, false); });
+    }, 'is-primary');
+    return el('div', { className: 'ui-card' }, [
+      el('h2', { text: 'Ordering preferences' }),
+      el('p', { className: 'ui-muted', text: 'These fill in your next order for you. You can still change them on each order.' }),
+      field('Preferred service area', areaSel),
+      el('div', { className: 'ws-field' }, [el('span', { text: 'Usually I want to' }), seg]),
+      rows.defaultAddress.row,
+      el('div', { className: 'ui-actions' }, [save]),
+    ]);
+  }
+
+  function passwordCard() {
+    var rows = {
+      currentPassword: formRow('Current password', input({ type: 'password', maxlength: '128', autocomplete: 'current-password' })),
+      newPassword: formRow('New password', input({ type: 'password', maxlength: '128', autocomplete: 'new-password' }), 'At least 8 characters, with a letter and a number.'),
+      confirmPassword: formRow('Confirm new password', input({ type: 'password', maxlength: '128', autocomplete: 'new-password' })),
+    };
+    var showBox = input({ type: 'checkbox' });
+    showBox.addEventListener('change', function () {
+      Object.keys(rows).forEach(function (k) { rows[k].control.type = showBox.checked ? 'text' : 'password'; });
+    });
+    var save = btn('Change password', submit, 'is-primary');
+    function submit() {
+      var cur = rows.currentPassword.control.value;
+      var next = rows.newPassword.control.value;
+      var local = {};
+      if (!cur) local.currentPassword = 'Enter your current password.';
+      if (next.length < 8) local.newPassword = 'Use at least 8 characters.';
+      else if (!/[A-Za-z]/.test(next) || !/\d/.test(next)) local.newPassword = 'Include at least one letter and one number.';
+      if (!local.newPassword && rows.confirmPassword.control.value !== next) local.confirmPassword = 'The two new passwords do not match.';
+      if (showFieldErrors(rows, { fieldErrors: local })) return;
+      busy(save, true, 'Changing…');
+      api('/api/me/password', { method: 'PUT', body: { currentPassword: cur, newPassword: next } }).then(function () {
+        Object.keys(rows).forEach(function (k) { rows[k].control.value = ''; rows[k].setError(''); });
+        toast('Password changed. Other devices have been signed out.');
+      }).catch(function (e) { if (!showFieldErrors(rows, e)) fail(e); }).finally(function () { busy(save, false); });
+    }
+    return el('div', { className: 'ui-card' }, [
+      el('h2', { text: 'Password' }),
+      el('p', { className: 'ui-muted', text: 'Changing it signs you out on other phones and computers.' }),
+      el('form', { className: 'ws-form', attrs: { novalidate: '' }, on: { submit: function (e) { e.preventDefault(); submit(); } } }, [
+        rows.currentPassword.row, rows.newPassword.row, rows.confirmPassword.row,
+        el('label', { className: 'ws-check' }, [showBox, 'Show passwords']),
+        el('div', { className: 'ui-actions' }, [save]),
+      ]),
+    ]);
+  }
+
+  function viewProfile(main) {
+    main.replaceChildren(header('ACCOUNT', 'My details', 'Update your contact details, ordering preferences and password.'),
+      el('p', { className: 'ws-empty', text: 'Loading your details…' }));
     Promise.all([api('/api/me/profile'), api('/api/catalog/areas')]).then(function (r) {
       var p = r[0];
-      addr.value = p.defaultAddress || '';
-      r[1].areas.concat(p.serviceArea && r[1].areas.indexOf(p.serviceArea) < 0 ? [p.serviceArea] : []).forEach(function (a) {
-        var o = el('option', { text: a, attrs: { value: a } }); if (a === p.serviceArea) o.selected = true; areaSel.appendChild(o);
-      });
-      var save = btn('Save details', function () {
-        save.disabled = true;
-        save.textContent = 'Saving…';
-        api('/api/me/profile', { method: 'PUT', body: { defaultAddress: addr.value.trim(), serviceArea: areaSel.value } }).then(function (saved) {
-          cart.address = saved.defaultAddress || cart.address;
-          if (saved.serviceArea && !cart.items.size) cart.area = saved.serviceArea;
-          toast('Your details have been saved.');
-        }).catch(fail).finally(function () { save.disabled = false; save.textContent = 'Save details'; });
-      }, 'is-primary');
-      main.appendChild(el('div', { className: 'ws-profile' }, [
-        el('div', { className: 'ui-card' }, [
-          el('h2', { text: 'Account' }),
-          el('dl', { className: 'ui-dl' }, [el('dt', { text: 'Name' }), el('dd', { text: p.fullName }), el('dt', { text: 'Email' }), el('dd', { text: p.email }), el('dt', { text: 'Phone' }), el('dd', { text: p.phoneNumber || '—' })]),
-          el('p', { className: 'ui-muted', text: 'To change your name, email or phone, please contact support.' }),
-        ]),
-        el('div', { className: 'ui-card' }, [
-          el('h2', { text: 'Delivery preferences' }),
-          field('Preferred service area', areaSel), field('Default delivery address', addr),
-          el('div', { className: 'ui-actions' }, [save]),
-        ]),
-      ]));
+      main.replaceChildren.apply(main, [
+        header('ACCOUNT', 'My details', 'Update your contact details, ordering preferences and password.'),
+        el('div', { className: 'ws-profile' }, [contactCard(p), preferencesCard(p, r[1].areas), passwordCard()]),
+        p.memberSince ? el('p', { className: 'ws-fine', text: 'Customer since ' + new Date(p.memberSince).toLocaleDateString() + '.' }) : null,
+      ].filter(Boolean));
     }).catch(fail);
   }
 

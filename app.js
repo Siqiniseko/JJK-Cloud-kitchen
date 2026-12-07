@@ -100,6 +100,8 @@
             var fe = data.fieldErrors ? Object.keys(data.fieldErrors).map(function (k) { return data.fieldErrors[k]; }).filter(Boolean) : [];
             var e = new Error(data.error || 'Request failed.');
             e.details = fe;
+            e.fieldErrors = data.fieldErrors || {};
+            e.status = res.status;
             throw e;
           }
           return data;
