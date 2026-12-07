@@ -38,6 +38,28 @@ function createManagementRouter({ repo, requireRole, verifyCsrf, toUserDto, vali
   const actorId = (req) => req.authSession.user.id;
   const str = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
+  // Moves a partner to a new status, records the audit entry and, once approved, promotes the owner.
+  // Callers check the transition rules first.
+  async function changePartnerStatus(req, partner, nextStatus, notes) {
+    const updated = await repo.updatePartnerStatus(partner.id, nextStatus, notes || undefined);
+    await repo.recordAudit(
+      actorId(req),
+      'PARTNER_STATUS_CHANGED',
+      partner.id,
+      `${partner.businessName}: ${partner.status} → ${nextStatus}${notes ? ` (${notes})` : ''}`
+    );
+
+    // Promote the applicant to Kitchen Manager once approved, so they can manage their kitchen.
+    if (rules.PARTNER_MANAGER_STATUSES.includes(nextStatus) && partner.userId) {
+      const owner = await repo.findUserById(partner.userId);
+      if (owner && owner.role === SYSTEM_ROLES.CUSTOMER) {
+        await repo.updateUserRole(owner.id, SYSTEM_ROLES.KITCHEN_MANAGER);
+        await repo.recordAudit(actorId(req), 'ROLE_CHANGED', owner.id, `Role CUSTOMER → KITCHEN_MANAGER for ${owner.email} (partner approved)`);
+      }
+    }
+    return updated;
+  }
+
   router.get('/roles', managers, (_req, res) => {
     res.json({ roles: rules.ROLE_NAMES, partnerStatuses: rules.PARTNER_STATUSES, partnerTransitions: rules.PARTNER_TRANSITIONS });
   });
@@ -169,29 +191,93 @@ function createManagementRouter({ repo, requireRole, verifyCsrf, toUserDto, vali
         allowedTransitions: rules.allowedPartnerTransitions(partner.status),
       });
     }
-    if (nextStatus === 'CLOSED' && partner.status === 'APPLIED' && !notes) {
+    if ((nextStatus === 'DECLINED' || (nextStatus === 'CLOSED' && partner.status === 'APPLIED')) && !notes) {
       return res.status(400).json({ error: 'Give a reason when rejecting an application.', fieldErrors: { notes: 'Reason required.' } });
     }
 
-    const updated = await repo.updatePartnerStatus(id, nextStatus, notes || undefined);
-    await repo.recordAudit(
-      actorId(req),
-      'PARTNER_STATUS_CHANGED',
-      id,
-      `${partner.businessName}: ${partner.status} → ${nextStatus}${notes ? ` (${notes})` : ''}`
-    );
-
-    // Promote the applicant to Kitchen Manager once approved, so they can manage their kitchen.
-    if (rules.PARTNER_MANAGER_STATUSES.includes(nextStatus) && partner.userId) {
-      const owner = await repo.findUserById(partner.userId);
-      if (owner && owner.role === SYSTEM_ROLES.CUSTOMER) {
-        await repo.updateUserRole(owner.id, SYSTEM_ROLES.KITCHEN_MANAGER);
-        await repo.recordAudit(actorId(req), 'ROLE_CHANGED', owner.id, `Role CUSTOMER → KITCHEN_MANAGER for ${owner.email} (partner approved)`);
-      }
-    }
+    const updated = await changePartnerStatus(req, partner, nextStatus, notes);
 
     return res.json({
       message: `Status changed to ${nextStatus}.`,
+      partner: { ...updated, allowedTransitions: rules.allowedPartnerTransitions(nextStatus) },
+    });
+  }));
+
+  // Accept or decline ONE uploaded document. The first review moves the application to UNDER_REVIEW.
+  router.patch('/partners/:id/documents/:docId', managers, verifyCsrf, wrap('Review document', async (req, res) => {
+    const { id, docId } = req.params;
+    if (!UUID_PATTERN.test(id) || !UUID_PATTERN.test(docId)) return res.status(404).json({ error: 'Document not found.' });
+    const decision = str(req.body && req.body.decision, 20);
+    const note = str(req.body && req.body.note, 300);
+    if (!rules.DOCUMENT_REVIEW_DECISIONS.includes(decision)) {
+      return res.status(400).json({ error: 'Choose accept or decline.' });
+    }
+    if (decision === 'DECLINED' && !note) {
+      return res.status(400).json({ error: 'Give a reason for declining this document.', fieldErrors: { note: 'Reason required.' } });
+    }
+
+    const partner = await repo.getPartner(id);
+    if (!partner) return res.status(404).json({ error: 'Kitchen partner not found.' });
+    if (!rules.PARTNER_REVIEWABLE_STATUSES.includes(partner.status)) {
+      return res.status(409).json({ error: `This application is already ${partner.status}; its documents can no longer be reviewed.` });
+    }
+
+    const doc = await repo.reviewPartnerDocument(id, docId, decision, decision === 'DECLINED' ? note : '');
+    if (!doc) return res.status(404).json({ error: 'Document not found.' });
+    const label = rules.documentLabel((partner.documents || []).find((d) => d.id === docId)?.documentType);
+    await repo.recordAudit(
+      actorId(req),
+      'PARTNER_DOCUMENT_REVIEWED',
+      docId,
+      `${partner.businessName}: ${label} ${decision}${decision === 'DECLINED' ? ` (${note})` : ''}`
+    );
+
+    if (partner.status === 'APPLIED') {
+      await changePartnerStatus(req, partner, 'UNDER_REVIEW');
+    }
+    return res.json({ message: `Document ${decision.toLowerCase()}.`, document: doc });
+  }));
+
+  // Final verdict: every document must be reviewed. One declined document declines the whole application.
+  router.post('/partners/:id/verdict', managers, verifyCsrf, wrap('Submit verdict', async (req, res) => {
+    const { id } = req.params;
+    if (!UUID_PATTERN.test(id)) return res.status(404).json({ error: 'Kitchen partner not found.' });
+    const partner = await repo.getPartner(id);
+    if (!partner) return res.status(404).json({ error: 'Kitchen partner not found.' });
+    if (!rules.PARTNER_REVIEWABLE_STATUSES.includes(partner.status)) {
+      return res.status(409).json({ error: `This application is already ${partner.status}.` });
+    }
+
+    const docs = partner.documents || [];
+    const reviewOf = (d) => d.reviewStatus || 'PENDING';
+    if (!docs.length) return res.status(409).json({ error: 'This application has no documents to review.' });
+    if (docs.some((d) => reviewOf(d) === 'PENDING')) {
+      return res.status(409).json({ error: 'Review every document before the final verdict.' });
+    }
+
+    const declined = docs.filter((d) => reviewOf(d) === 'DECLINED');
+    const nextStatus = declined.length ? 'DECLINED' : 'APPROVED';
+    const notes = declined.length
+      ? declined.map((d) => `${rules.documentLabel(d.documentType)}: ${d.reviewNote || 'No reason given'}`).join('; ').slice(0, 500)
+      : '';
+
+    // Normally already UNDER_REVIEW after the first document review; this keeps the transition rules satisfied.
+    let current = partner;
+    if (partner.status === 'APPLIED') {
+      await changePartnerStatus(req, partner, 'UNDER_REVIEW');
+      current = { ...partner, status: 'UNDER_REVIEW' };
+    }
+    const updated = await changePartnerStatus(req, current, nextStatus, notes);
+    await repo.recordAudit(
+      actorId(req),
+      'PARTNER_VERDICT',
+      id,
+      `${partner.businessName}: ${nextStatus} (${docs.length - declined.length} accepted, ${declined.length} declined)`
+    );
+
+    return res.json({
+      message: nextStatus === 'APPROVED' ? 'Application approved.' : 'Application declined.',
+      status: nextStatus,
       partner: { ...updated, allowedTransitions: rules.allowedPartnerTransitions(nextStatus) },
     });
   }));

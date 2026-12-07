@@ -22,7 +22,7 @@ body {
 h1, h2 { font-size: inherit; font-weight: inherit; }
 a { color: inherit; text-decoration: inherit; }
 b, strong { font-weight: bolder; }
-svg { display: block; vertical-align: middle; }
+svg { display: block;  }
 button, input { font: inherit; letter-spacing: inherit; color: inherit; background-color: transparent; border-radius: 0; opacity: 1; }
 ::placeholder { opacity: 1; }
 [hidden] { display: none !important; }

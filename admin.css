@@ -427,3 +427,125 @@ td {
 .view-document-btn:focus-visible {
     background: var(--primary-dark);
 }
+
+/* Document review: status badges, accept / decline, final verdict */
+.document-item {
+    flex-wrap: wrap;
+}
+
+.document-name {
+    flex: 1 1 140px;
+    word-break: break-word;
+}
+
+.doc-status {
+    flex-shrink: 0;
+    padding: 3px 9px;
+    border-radius: 20px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+}
+
+.doc-status-pending { background: #eceeed; color: #5e6a64; }
+.doc-status-accepted { background: #e1f3ea; color: var(--success); }
+.doc-status-declined { background: #fbe4e4; color: #b3261e; }
+
+.accept-btn,
+.decline-btn,
+.verdict-btn {
+    flex-shrink: 0;
+    padding: 4px 12px;
+    border: 0;
+    border-radius: 6px;
+    color: #fff;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.accept-btn { background: var(--success); }
+.decline-btn { background: #b3261e; }
+.verdict-btn { margin-top: 8px; background: var(--primary); }
+
+.accept-btn:hover,
+.decline-btn:hover,
+.verdict-btn:hover:not(:disabled) { opacity: 0.88; }
+
+.verdict-btn:disabled {
+    background: #c3cbc7;
+    cursor: not-allowed;
+}
+
+.document-note {
+    flex-basis: 100%;
+    margin-top: 2px;
+    color: #b3261e;
+    font-size: 11px;
+}
+
+/* Settings: sign out */
+.settings-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-top: 25px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+}
+
+.settings-row strong {
+    font-size: 13px;
+}
+
+.settings-row p {
+    margin-top: 4px;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.signout-btn {
+    flex-shrink: 0;
+    padding: 9px 18px;
+    border: 0;
+    border-radius: 7px;
+    background: #b3261e;
+    color: #fff;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.signout-btn:hover:not(:disabled) {
+    opacity: 0.88;
+}
+
+.signout-btn:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+/* Kitchen statuses */
+.doc-status-approved,
+.doc-status-active { background: #e1f3ea; color: var(--success); }
+.doc-status-suspended { background: #fdf0d9; color: #a56a00; }
+
+/* Search box above a table */
+.table-search {
+    width: 260px;
+    max-width: 100%;
+    padding: 9px 12px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: #fff;
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+}
+
+.table-search:focus {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}

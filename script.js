@@ -245,6 +245,7 @@
         ACTIVE: 'is approved and active. Your kitchen can now receive orders.',
         SUSPENDED: 'is currently suspended. Please contact the JJKhozatech team.',
         CLOSED: 'has been closed. Please contact the JJKhozatech team if you have questions.',
+        DECLINED: 'was not approved because one or more of your documents were declined.',
       };
       copy.textContent =
         'Your kitchen partner application' +
@@ -274,6 +275,25 @@
         'Your JJKhozatech customer account is active and authenticated. You are ready to explore approved local kitchens in your neighbourhood.';
     }
     card.appendChild(copy);
+
+    // Show which documents were declined and why.
+    if (partnerApp && partnerStatus === 'DECLINED') {
+      var declinedDocs = (partnerApp.documents || []).filter(function (d) {
+        return d.reviewStatus === 'DECLINED';
+      });
+      if (declinedDocs.length) {
+        var declinedList = document.createElement('ul');
+        declinedList.className = 'signed-in-copy';
+        declinedList.setAttribute('data-testid', 'list-declined-documents');
+        declinedDocs.forEach(function (d) {
+          var item = document.createElement('li');
+          var label = String(d.documentType || 'document').replace(/_/g, ' ');
+          item.textContent = label + ': ' + (d.reviewNote || 'No reason given');
+          declinedList.appendChild(item);
+        });
+        card.appendChild(declinedList);
+      }
+    }
 
     if (user.providerLabel === 'Email & Password') {
       var workspaceLink = document.createElement('a');
@@ -342,10 +362,13 @@
         Boolean(activeUser.partnerApplication) ||
         activeUser.accountType === 'kitchen_partner' ||
         activeUser.partnerApplicationStatus === 'APPLIED';
-      if (headingKicker) headingKicker.textContent = isPartner ? 'APPLICATION RECEIVED' : 'YOU ARE SIGNED IN';
+      var applicationDeclined = Boolean(activeUser.partnerApplication) && activeUser.partnerApplication.status === 'DECLINED';
+      if (headingKicker) headingKicker.textContent = applicationDeclined ? 'APPLICATION DECLINED' : isPartner ? 'APPLICATION RECEIVED' : 'YOU ARE SIGNED IN';
       if (headingTitle) headingTitle.textContent = 'Welcome to the kitchen.';
       if (headingSubtitle) {
-        headingSubtitle.textContent = isPartner
+        headingSubtitle.textContent = applicationDeclined
+          ? 'Your kitchen partner application was not approved. See the reasons below.'
+          : isPartner
           ? 'Your kitchen partner application is currently being reviewed by our team.'
           : 'Your customer profile is verified and ready to order.';
       }

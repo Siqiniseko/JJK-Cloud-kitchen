@@ -730,6 +730,28 @@ app.get('/api/admin/applications', requireRole(...MANAGEMENT_ROLES), async (_req
   }
 });
 
+// GET /api/admin/stats — headline numbers for the admin dashboard cards.
+app.get('/api/admin/stats', requireRole(...MANAGEMENT_ROLES), async (_req, res) => {
+  try {
+    const stats = await repo.getAdminStats();
+    return res.status(200).json({ stats });
+  } catch (err) {
+    console.error('Admin stats error:', err instanceof Error ? err.message : 'Unknown error');
+    return res.status(500).json({ error: 'Unable to load dashboard statistics right now.' });
+  }
+});
+
+// GET /api/admin/customers — registered customers for the admin page.
+app.get('/api/admin/customers', requireRole(...MANAGEMENT_ROLES), async (_req, res) => {
+  try {
+    const customers = await repo.getCustomers();
+    return res.status(200).json({ customers });
+  } catch (err) {
+    console.error('Admin customers error:', err instanceof Error ? err.message : 'Unknown error');
+    return res.status(500).json({ error: 'Unable to load customers right now.' });
+  }
+});
+
 // /api/management/* — users & roles, kitchen partner approvals, audit log (operations managers)
 app.use(
   '/api/management',

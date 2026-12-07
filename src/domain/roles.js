@@ -23,16 +23,37 @@ const ROLE_NAMES = Object.freeze(Object.values(SYSTEM_ROLES));
 const ADMIN_ROLE = 'ADMIN';
 
 /** Kitchen lifecycle (brief §5): Applied → Under Review → Approved → Active → Suspended / Closed. */
-const PARTNER_STATUSES = Object.freeze(['APPLIED', 'UNDER_REVIEW', 'APPROVED', 'ACTIVE', 'SUSPENDED', 'CLOSED']);
+const PARTNER_STATUSES = Object.freeze(['APPLIED', 'UNDER_REVIEW', 'APPROVED', 'ACTIVE', 'SUSPENDED', 'CLOSED', 'DECLINED']);
 
 const PARTNER_TRANSITIONS = Object.freeze({
-  APPLIED: ['UNDER_REVIEW', 'CLOSED'],
-  UNDER_REVIEW: ['APPROVED', 'CLOSED'],
+  APPLIED: ['UNDER_REVIEW', 'CLOSED', 'DECLINED'],
+  UNDER_REVIEW: ['APPROVED', 'CLOSED', 'DECLINED'],
   APPROVED: ['ACTIVE', 'SUSPENDED', 'CLOSED'],
   ACTIVE: ['SUSPENDED', 'CLOSED'],
   SUSPENDED: ['ACTIVE', 'CLOSED'],
   CLOSED: [],
+  DECLINED: [],
 });
+
+/** Applications in these statuses can still have their documents reviewed and a verdict given. */
+const PARTNER_REVIEWABLE_STATUSES = Object.freeze(['APPLIED', 'UNDER_REVIEW']);
+
+/** Per-document review. Every document starts as PENDING. */
+const DOCUMENT_REVIEW_DECISIONS = Object.freeze(['ACCEPTED', 'DECLINED']);
+
+const DOCUMENT_LABELS = Object.freeze({
+  owner_id: 'Owner ID',
+  cipc_certificate: 'CIPC certificate',
+  business_address: 'Proof of business address',
+  bank_proof: 'Proof of bank account',
+  coa_certificate: 'Certificate of acceptability',
+  menu: 'Menu',
+  kitchen_banner: 'Kitchen banner',
+});
+
+function documentLabel(documentType) {
+  return DOCUMENT_LABELS[documentType] || String(documentType || 'Document');
+}
 
 /** Statuses after which the partner's owner works as a Kitchen Manager. */
 const PARTNER_MANAGER_STATUSES = Object.freeze(['APPROVED', 'ACTIVE', 'SUSPENDED']);
@@ -89,6 +110,9 @@ module.exports = {
   PARTNER_STATUSES,
   PARTNER_TRANSITIONS,
   PARTNER_MANAGER_STATUSES,
+  PARTNER_REVIEWABLE_STATUSES,
+  DOCUMENT_REVIEW_DECISIONS,
+  documentLabel,
   isValidRole,
   isValidPartnerStatus,
   canTransitionPartner,

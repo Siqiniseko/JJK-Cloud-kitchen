@@ -42,7 +42,7 @@ async function fetchPartnerApplicationForUser(userId) {
   if (!supabase || !userId) return null;
   const { data: partnerRow, error: partnerErr } = await supabase
     .from('kitchen_partners')
-    .select('id, business_name, status, created_at')
+    .select('id, business_name, status, review_notes, created_at')
     .eq('user_id', userId)
     .order('created_at', { ascending: false })
     .limit(1)
@@ -56,12 +56,27 @@ async function fetchPartnerApplicationForUser(userId) {
     .limit(1)
     .maybeSingle();
 
+  // Review outcome per document, so the kitchen can see what was declined and why.
+  const { data: docRows } = await supabase
+    .from('kitchen_partner_documents')
+    .select('id, document_type, original_file_name, review_status, review_note')
+    .eq('partner_id', partnerRow.id)
+    .order('created_at', { ascending: true });
+
   return {
     id: partnerRow.id,
     businessName: partnerRow.business_name,
     serviceArea: kitchenRow ? kitchenRow.service_area : '',
     status: partnerRow.status || 'APPLIED',
+    reviewNotes: partnerRow.review_notes || null,
     appliedAt: partnerRow.created_at,
+    documents: (docRows || []).map((d) => ({
+      id: d.id,
+      documentType: d.document_type,
+      fileName: d.original_file_name,
+      reviewStatus: d.review_status || 'PENDING',
+      reviewNote: d.review_note || null,
+    })),
   };
 }
 
@@ -483,6 +498,7 @@ const repository = {
             contact_email: p.contactEmail,
             contact_phone: p.contactPhone,
             status: p.status,
+            review_notes: p.reviewNotes || null,
             created_at: p.appliedAt,
             users: { full_name: p.ownerName || (owner && owner.fullName) || null, email: owner ? owner.email : null },
             kitchens: kitchens
@@ -494,6 +510,8 @@ const repository = {
               original_file_name: d.originalFileName,
               mime_type: d.mimeType,
               file_size: d.fileSize,
+              review_status: d.reviewStatus || 'PENDING',
+              review_note: d.reviewNote || null,
               created_at: d.uploadedAt,
             })),
           };
@@ -509,6 +527,7 @@ const repository = {
         contact_email,
         contact_phone,
         status,
+        review_notes,
         created_at,
         users (
           full_name,
@@ -527,6 +546,8 @@ const repository = {
           original_file_name,
           mime_type,
           file_size,
+          review_status,
+          review_note,
           created_at
         )
       `)
@@ -537,6 +558,99 @@ const repository = {
     }
 
     return data || [];
+  },
+
+  /** Customers for the admin page: CUSTOMER-role accounts that are not kitchen applicants, newest first. */
+  async getCustomers() {
+    if (!supabase) {
+      return Array.from(memUsersById.values())
+        .filter((u) => u.role === 'CUSTOMER' && !u.partnerApplication)
+        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+        .map((u) => ({
+          id: u.id,
+          fullName: u.fullName,
+          email: u.email,
+          phoneNumber: u.phoneNumber,
+          active: Boolean(u.active),
+          createdAt: u.createdAt,
+        }));
+    }
+
+    const { data: partnerRows, error: partnerErr } = await supabase.from('kitchen_partners').select('user_id');
+    if (partnerErr) throw new Error('Failed to load customers.', { cause: partnerErr });
+    const applicantIds = new Set((partnerRows || []).map((p) => p.user_id));
+
+    const { data, error } = await supabase
+      .from('users')
+      .select('id, full_name, email, phone_number, is_active, created_at, roles!inner(name)')
+      .eq('roles.name', 'CUSTOMER')
+      .order('created_at', { ascending: false });
+    if (error) throw new Error('Failed to load customers.', { cause: error });
+
+    return (data || [])
+      .filter((u) => !applicantIds.has(u.id))
+      .map((u) => ({
+        id: u.id,
+        fullName: u.full_name,
+        email: u.email,
+        phoneNumber: u.phone_number,
+        active: Boolean(u.is_active),
+        createdAt: u.created_at,
+      }));
+  },
+
+  /** Headline numbers for the admin dashboard. */
+  async getAdminStats() {
+    const LIVE_KITCHEN_STATUSES = ['APPROVED', 'ACTIVE'];
+
+    if (!supabase) {
+      const customers = Array.from(memUsersById.values()).filter(
+        (u) => u.role === 'CUSTOMER' && !u.partnerApplication
+      ).length;
+      const kitchens = Array.from(memPartnersById.values()).filter((p) => LIVE_KITCHEN_STATUSES.includes(p.status)).length;
+      let orders = 0;
+      try {
+        orders = (await store.list('orders')).length;
+      } catch {
+        // No orders store in demo mode
+      }
+      const pendingApplications = Array.from(memPartnersById.values()).filter(
+        (p) => p.status === 'APPLIED' || p.status === 'UNDER_REVIEW'
+      ).length;
+      return { customers, kitchens, orders, pendingApplications };
+    }
+
+    // Customers = CUSTOMER-role accounts that are not kitchen applicants.
+    const { data: customerRows, error: custErr } = await supabase
+      .from('users')
+      .select('id, roles!inner(name)')
+      .eq('roles.name', 'CUSTOMER');
+    if (custErr) throw new Error('Failed to count customers.', { cause: custErr });
+    const { data: partnerRows, error: partnerErr } = await supabase.from('kitchen_partners').select('user_id');
+    if (partnerErr) throw new Error('Failed to count partners.', { cause: partnerErr });
+    const applicantIds = new Set((partnerRows || []).map((p) => p.user_id));
+    const customers = (customerRows || []).filter((u) => !applicantIds.has(u.id)).length;
+
+    // Counted from approved partners rather than the kitchens table, so a partner still counts
+    // even if its kitchens row is missing.
+    const { count: kitchens, error: kitchenErr } = await supabase
+      .from('kitchen_partners')
+      .select('id', { count: 'exact', head: true })
+      .in('status', LIVE_KITCHEN_STATUSES);
+    if (kitchenErr) throw new Error('Failed to count kitchens.', { cause: kitchenErr });
+
+    const { count: orders, error: orderErr } = await supabase
+      .from('orders')
+      .select('id', { count: 'exact', head: true });
+    if (orderErr) throw new Error('Failed to count orders.', { cause: orderErr });
+
+    const { count: pendingApplications, error: pendingErr } = await supabase
+      .from('kitchen_partners')
+      .select('id', { count: 'exact', head: true })
+      .in('status', ['APPLIED', 'UNDER_REVIEW']);
+    if (pendingErr) throw new Error('Failed to count applications.', { cause: pendingErr });
+
+    return { customers, kitchens: kitchens || 0, orders: orders || 0, pendingApplications: pendingApplications || 0 };
   },
 
 async saveKitchenPartnerDocuments(partnerId, files) {
@@ -836,7 +950,7 @@ async saveKitchenPartnerDocuments(partnerId, files) {
     if (!data) return null;
     const { data: docs, error: docErr } = await supabase
       .from('kitchen_partner_documents')
-      .select('id, document_type, original_file_name, mime_type, file_size, created_at')
+      .select('id, document_type, original_file_name, mime_type, file_size, review_status, review_note, created_at')
       .eq('partner_id', partnerId)
       .order('created_at', { ascending: true });
     if (docErr) console.error('Supabase list partner documents error:', docErr.message);
@@ -849,9 +963,46 @@ async saveKitchenPartnerDocuments(partnerId, files) {
         originalFileName: d.original_file_name,
         mimeType: d.mime_type,
         fileSize: d.file_size,
+        reviewStatus: d.review_status || 'PENDING',
+        reviewNote: d.review_note || null,
         uploadedAt: d.created_at,
       })),
     };
+  },
+
+  /** Record an accept/decline decision on one uploaded document. Returns the updated document, or null if not found. */
+  async reviewPartnerDocument(partnerId, documentId, decision, note) {
+    const now = new Date().toISOString();
+    if (!supabase) {
+      const docs = memDocumentsByPartner.get(partnerId) || [];
+      const doc = docs.find((d) => d.id === documentId);
+      if (!doc) return null;
+      doc.reviewStatus = decision;
+      doc.reviewNote = note || null;
+      doc.reviewedAt = now;
+      // The partner object is shared with the owner's session, so the kitchen sees the outcome too.
+      const partner = memPartnersById.get(partnerId);
+      if (partner) {
+        partner.documents = docs.map(({ buffer: _b, ...meta }) => ({
+          id: meta.id,
+          documentType: meta.documentType,
+          fileName: meta.originalFileName,
+          reviewStatus: meta.reviewStatus || 'PENDING',
+          reviewNote: meta.reviewNote || null,
+        }));
+      }
+      return { id: doc.id, reviewStatus: doc.reviewStatus, reviewNote: doc.reviewNote };
+    }
+    const { data, error } = await supabase
+      .from('kitchen_partner_documents')
+      .update({ review_status: decision, review_note: note || null, reviewed_at: now })
+      .eq('id', documentId)
+      .eq('partner_id', partnerId)
+      .select('id, review_status, review_note')
+      .maybeSingle();
+    if (error) throw new Error('Failed to review partner document.', { cause: error });
+    if (!data) return null;
+    return { id: data.id, reviewStatus: data.review_status, reviewNote: data.review_note || null };
   },
 
   /** Update partner + its kitchens to the new lifecycle status (transition rules enforced by caller). */

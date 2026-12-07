@@ -200,17 +200,73 @@
 
             <section id="kitchens" class="dashboard-section">
                 <div class="content-card">
-                    <h2>Kitchen Management</h2>
-                    <p>View and manage registered kitchens.</p>
+                    <div class="card-heading">
+                        <div>
+                            <h2>Kitchen Management</h2>
+                            <p>View and manage registered kitchens.</p>
+                        </div>
+                    </div>
+
+                    <div class="table-wrapper">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Kitchen Name</th>
+                                    <th>Owner</th>
+                                    <th>Service Area</th>
+                                    <th>Email</th>
+                                    <th>Contact Number</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+
+                            <tbody id="kitchensTable">
+                                <tr>
+                                    <td colspan="6" class="empty-state">
+                                        Loading kitchens...
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </section>
 
             <section id="customers" class="dashboard-section">
                 <div class="content-card">
-                    <h2>Customer Management</h2>
-                    <p>View registered marketplace customers.</p>
+                    <div class="card-heading">
+                        <div>
+                            <h2>Customer Management</h2>
+                            <p>View registered marketplace customers.</p>
+                        </div>
+
+                        <input type="search" id="customerSearch" class="table-search"
+                               placeholder="Search name, email or phone" aria-label="Search customers">
+                    </div>
+
+                    <div class="table-wrapper">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Name</th>
+                                    <th>Email</th>
+                                    <th>Phone</th>
+                                    <th>Joined</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+
+                            <tbody id="customersTable">
+                                <tr>
+                                    <td colspan="5" class="empty-state">
+                                        Loading customers...
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
-            </section>
+            </section>    
 
             <section id="orders" class="dashboard-section">
                 <div class="content-card">
@@ -230,6 +286,18 @@
                 <div class="content-card">
                     <h2>Settings</h2>
                     <p>Manage administrator settings.</p>
+
+                    <div class="settings-row">
+                        <div>
+                            <strong>Sign Out</strong>
+                            <p>End your admin session on this device.</p>
+                        </div>
+
+                        <button type="button" class="sign-out-btn" id="signOutBtn">
+                            Sign Out
+                        </button>
+
+                    </div>
                 </div>
             </section>
 
