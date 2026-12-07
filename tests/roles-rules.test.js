@@ -27,6 +27,7 @@ test('role validation accepts the 6 system roles only', () => {
   assert.equal(rules.ROLE_NAMES.length, 6);
   assert.ok(rules.isValidRole('CENTRAL_OPERATIONS_MANAGER'));
   assert.equal(rules.isValidRole('SUPERUSER'), false);
+  assert.equal(rules.isValidRole('ADMIN'), false, 'ADMIN cannot be assigned by managers');
   assert.equal(rules.isValidRole(undefined), false);
 });
 
@@ -39,5 +40,8 @@ test('managers cannot change themselves; one ops manager must remain', () => {
   assert.equal(rules.checkUserChange({ actorId: 'o2', target: ops, nextActive: false, activeOpsManagerCount: 2 }), null);
   assert.equal(rules.checkUserChange({ actorId: 'o1', target: staff, nextRole: 'FULFILMENT_OPERATOR', activeOpsManagerCount: 1 }), null);
   assert.equal(rules.checkUserChange({ actorId: 'o1', target: null }), 'User not found.');
-  assert.deepEqual(rules.MANAGEMENT_ROLES, ['CENTRAL_OPERATIONS_MANAGER']);
+  const admin = { id: 'a1', role: 'ADMIN', active: true };
+  assert.match(rules.checkUserChange({ actorId: 'o1', target: admin, nextRole: 'CUSTOMER', activeOpsManagerCount: 1 }), /admin account/);
+  assert.match(rules.checkUserChange({ actorId: 'o1', target: admin, nextActive: false, activeOpsManagerCount: 1 }), /admin account/);
+  assert.deepEqual(rules.MANAGEMENT_ROLES, ['CENTRAL_OPERATIONS_MANAGER', 'ADMIN']);
 });

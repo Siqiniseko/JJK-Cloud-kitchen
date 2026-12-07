@@ -98,6 +98,7 @@ const RESET_MAX_ATTEMPTS = 5;
 // Every role uses the role-aware workspace at /app.
 const ROLE_DASHBOARD_ROUTES = Object.freeze({
   CENTRAL_OPERATIONS_MANAGER: '/app',
+  ADMIN: '/admin.html',
   KITCHEN_MANAGER: '/app',
   KITCHEN_STAFF: '/app',
   CUSTOMER: '/app',
@@ -718,7 +719,7 @@ app.post('/api/auth/logout', verifyCsrfForMutation, async (req, res) => {
 });
 
 // GET /api/admin/applications — Kitchen partner applications for the admin page
-// (operations managers). Documents open through /api/management/partners/:id/documents/:docId.
+// (admin and operations managers). Documents open through /api/management/partners/:id/documents/:docId.
 app.get('/api/admin/applications', requireRole(...MANAGEMENT_ROLES), async (_req, res) => {
   try {
     const applications = await repo.getKitchenPartnerApplications();

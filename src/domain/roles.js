@@ -16,6 +16,12 @@ const SYSTEM_ROLES = Object.freeze({
 
 const ROLE_NAMES = Object.freeze(Object.values(SYSTEM_ROLES));
 
+/**
+ * The admin account (admin.html). It is kept as it is in the database and is not one of the
+ * roles a manager can assign, so it never appears in ROLE_NAMES.
+ */
+const ADMIN_ROLE = 'ADMIN';
+
 /** Kitchen lifecycle (brief §5): Applied → Under Review → Approved → Active → Suspended / Closed. */
 const PARTNER_STATUSES = Object.freeze(['APPLIED', 'UNDER_REVIEW', 'APPROVED', 'ACTIVE', 'SUSPENDED', 'CLOSED']);
 
@@ -53,17 +59,19 @@ function kitchenCanReceiveOrders(status) {
 }
 
 /** Roles that run user management and kitchen partner approvals in the operations workspace. */
-const MANAGEMENT_ROLES = Object.freeze([SYSTEM_ROLES.CENTRAL_OPERATIONS_MANAGER]);
+const MANAGEMENT_ROLES = Object.freeze([SYSTEM_ROLES.CENTRAL_OPERATIONS_MANAGER, ADMIN_ROLE]);
 
 /**
  * Checks whether a manager may change another user's role or status.
  * Returns null when allowed, or a human-readable reason when blocked.
  * - Nobody can change their own role or deactivate themselves.
+ * - The admin account's role and status cannot be changed.
  * - At least one active Central Operations Manager must remain.
  */
 function checkUserChange({ actorId, target, nextRole, nextActive, activeOpsManagerCount }) {
   if (!target) return 'User not found.';
   if (actorId === target.id) return 'You cannot change your own role or status.';
+  if (target.role === ADMIN_ROLE) return 'The admin account cannot be changed here.';
   const removesOpsManager =
     target.role === SYSTEM_ROLES.CENTRAL_OPERATIONS_MANAGER &&
     target.active &&
@@ -77,6 +85,7 @@ function checkUserChange({ actorId, target, nextRole, nextActive, activeOpsManag
 module.exports = {
   SYSTEM_ROLES,
   ROLE_NAMES,
+  ADMIN_ROLE,
   PARTNER_STATUSES,
   PARTNER_TRANSITIONS,
   PARTNER_MANAGER_STATUSES,
