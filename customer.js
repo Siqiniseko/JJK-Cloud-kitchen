@@ -58,11 +58,16 @@
 
   // ---- Home
   function viewHome(main) {
-    var body = el('div', { className: 'ws-stack' }, [el('p', { className: 'ws-empty', text: 'Loading your orders…' })]);
-    main.replaceChildren(
-      header('WELCOME', 'Hi, ' + firstName() + '!', 'Track your orders or find something new to eat.', btn('Order food', function () { show('order'); }, 'is-primary ws-cta')),
-      body
-    );
+    // On the 15-second refresh the screen is already showing: update it in place instead of
+    // flashing "Loading…" (which made the page flicker and jump).
+    var body = $(':scope > .ws-home-body', main);
+    if (!body) {
+      body = el('div', { className: 'ws-stack ws-home-body' }, [el('p', { className: 'ws-empty', text: 'Loading your orders…' })]);
+      main.replaceChildren(
+        header('WELCOME', 'Hi, ' + firstName() + '!', 'Track your orders or find something new to eat.', btn('Order food', function () { show('order'); }, 'is-primary ws-cta')),
+        body
+      );
+    }
 
     return Promise.all([api('/api/orders'), api('/api/me/profile')]).then(function (r) {
       var orders = r[0].orders;
@@ -339,9 +344,14 @@
   // ---- My orders
   function viewMyOrders(main) {
     var filter = state.orderFilter || 'active';
-    var list = el('div', { className: 'ws-order-list' }, [el('p', { className: 'ws-empty', text: 'Loading your orders…' })]);
-    var tabs = el('div', { className: 'ws-tabs', attrs: { role: 'tablist', 'aria-label': 'Which orders' } });
-    main.replaceChildren(header('TRACKING', 'My orders', 'Follow each order from the kitchen to your door.', tabs), list);
+    // Same as Home: on refresh, reuse what is on screen instead of flashing "Loading…".
+    var list = $(':scope > .ws-myorders-list', main);
+    var tabs = list ? $('.ws-tabs', main) : null;
+    if (!list || !tabs) {
+      list = el('div', { className: 'ws-order-list ws-myorders-list' }, [el('p', { className: 'ws-empty', text: 'Loading your orders…' })]);
+      tabs = el('div', { className: 'ws-tabs', attrs: { role: 'tablist', 'aria-label': 'Which orders' } });
+      main.replaceChildren(header('TRACKING', 'My orders', 'Follow each order from the kitchen to your door.', tabs), list);
+    }
 
     return api('/api/orders').then(function (d) {
       updateOrderBadge(d.orders);
@@ -411,6 +421,7 @@
 
   A.hooks.onStart.push(function () {
     if (!isCustomer()) return;
+    document.body.classList.add('is-customer'); // lets customer.css fit the 4 menu buttons on phones
     var saved = savedCart();
     setNavCount('order', saved && Array.isArray(saved.items) ? saved.items.reduce(function (s, i) { return s + (Number(i.qty) || 0); }, 0) : 0);
     if (state.view !== 'home' && state.view !== 'myorders') api('/api/orders').then(function (o) { updateOrderBadge(o.orders); }).catch(function () {});
