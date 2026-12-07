@@ -469,9 +469,35 @@ const repository = {
 
 
 
+  /** Kitchen partner applications with applicant, kitchens and uploaded documents (admin page). */
   async getKitchenPartnerApplications() {
     if (!supabase) {
-      throw new Error('Supabase is not connected.');
+      const kitchens = await store.list('kitchens');
+      return Array.from(memPartnersById.values())
+        .sort((a, b) => String(b.appliedAt).localeCompare(String(a.appliedAt)))
+        .map((p) => {
+          const owner = memUsersById.get(p.userId);
+          return {
+            id: p.id,
+            business_name: p.businessName,
+            contact_email: p.contactEmail,
+            contact_phone: p.contactPhone,
+            status: p.status,
+            created_at: p.appliedAt,
+            users: { full_name: p.ownerName || (owner && owner.fullName) || null, email: owner ? owner.email : null },
+            kitchens: kitchens
+              .filter((k) => k.partner_id === p.id)
+              .map((k) => ({ id: k.id, name: k.name, location: k.location, service_area: k.service_area, status: k.status })),
+            kitchen_partner_documents: (memDocumentsByPartner.get(p.id) || []).map((d) => ({
+              id: d.id,
+              document_type: d.documentType,
+              original_file_name: d.originalFileName,
+              mime_type: d.mimeType,
+              file_size: d.fileSize,
+              created_at: d.uploadedAt,
+            })),
+          };
+        });
     }
 
     const { data, error } = await supabase
@@ -512,41 +538,6 @@ const repository = {
 
     return data || [];
   },
-
-async createKitchenPartnerDocumentSignedUrl(documentId) {
-  if (!supabase) {
-    throw new Error('Supabase is not connected.');
-  }
-
-  if (!documentId || typeof documentId !== 'string') {
-    throw new Error('Invalid document ID.');
-  }
-
-  const { data: document, error: documentError } = await supabase
-    .from('kitchen_partner_documents')
-    .select('storage_path')
-    .eq('id', documentId)
-    .maybeSingle();
-
-  if (documentError) {
-    throw new Error(`Unable to retrieve document: ${documentError.message}`);
-  }
-
-  if (!document) {
-    return null;
-  }
-
-  const { data, error } = await supabase
-    .storage
-    .from('kitchen-documents')
-    .createSignedUrl(document.storage_path, 300);
-
-  if (error) {
-    throw new Error(`Unable to generate document link: ${error.message}`);
-  }
-
-  return data.signedUrl;
-},
 
 async saveKitchenPartnerDocuments(partnerId, files) {
   if (!partnerId || !files || typeof files !== 'object') {

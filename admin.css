@@ -403,3 +403,27 @@ td {
         padding: 16px;
     }
 }
+
+/* Uploaded kitchen documents in the applications table */
+.document-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 4px 0;
+}
+
+.view-document-btn {
+    flex-shrink: 0;
+    padding: 4px 12px;
+    border-radius: 6px;
+    background: var(--primary);
+    color: #fff;
+    font-size: 13px;
+    text-decoration: none;
+}
+
+.view-document-btn:hover,
+.view-document-btn:focus-visible {
+    background: var(--primary-dark);
+}

@@ -15,7 +15,7 @@ const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const repo = require('./src/db/repository');
-const { SYSTEM_ROLES } = require('./src/domain/roles');
+const { SYSTEM_ROLES, MANAGEMENT_ROLES } = require('./src/domain/roles');
 const { createManagementRouter } = require('./src/routes/management');
 const { createAppRouter } = require('./src/routes/app');
 const { createOrderingService } = require('./src/services/ordering');
@@ -700,6 +700,35 @@ app.get('/api/auth/me', requireAuth, (req, res) => {
   });
 });
 
+// POST /api/auth/logout — Revoke JWT and clear session cookie
+app.post('/api/auth/logout', verifyCsrfForMutation, async (req, res) => {
+  try {
+    const session = await authenticateRequest(req);
+    if (session && session.decoded && session.decoded.jti) {
+      pruneRevokedTokens();
+      const expMs = session.decoded.exp ? session.decoded.exp * 1000 : Date.now() + JWT_DEFAULT_SECONDS * 1000;
+      revokedTokens.set(session.decoded.jti, expMs);
+      await repo.recordAudit(session.user.id, 'LOGOUT', session.user.id, 'Customer signed out');
+    }
+  } catch {
+    // Always clear cookie even if lookup fails
+  }
+  clearSessionCookie(req, res);
+  return res.status(200).json({ message: 'Signed out successfully.' });
+});
+
+// GET /api/admin/applications — Kitchen partner applications for the admin page
+// (operations managers). Documents open through /api/management/partners/:id/documents/:docId.
+app.get('/api/admin/applications', requireRole(...MANAGEMENT_ROLES), async (_req, res) => {
+  try {
+    const applications = await repo.getKitchenPartnerApplications();
+    return res.status(200).json({ applications });
+  } catch (err) {
+    console.error('Admin applications error:', err instanceof Error ? err.message : 'Unknown error');
+    return res.status(500).json({ error: 'Unable to load kitchen applications right now.' });
+  }
+});
+
 // /api/management/* — users & roles, kitchen partner approvals, audit log (operations managers)
 app.use(
   '/api/management',
@@ -728,68 +757,6 @@ app.use(
 );
 app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found.' }));
 
-
-app.get('/api/admin/applications', requireRole(SYSTEM_ROLES.ADMIN), async (_req, res) => {
-  try {
-    const applications = await repo.getKitchenPartnerApplications();
-    return res.status(200).json({ applications });
-  } catch (err) {
-    console.error(
-      'Admin applications error:',
-      err instanceof Error ? err.message : 'Unknown error'
-    );
-
-    return res.status(500).json({
-      error: 'Unable to load kitchen applications right now.',
-    });
-  }
-});
-
-app.get(
-  '/api/admin/applications/documents/:documentId',
-  requireRole(SYSTEM_ROLES.ADMIN),
-  async (req, res) => {
-    try {
-      const signedUrl = await repo.createKitchenPartnerDocumentSignedUrl(
-        req.params.documentId
-      );
-
-      if (!signedUrl) {
-        return res.status(404).json({
-          error: 'Document not found.',
-        });
-      }
-
-      return res.status(200).json({ signedUrl });
-    } catch (err) {
-      console.error(
-        'Admin document access error:',
-        err instanceof Error ? err.message : 'Unknown error'
-      );
-
-      return res.status(500).json({
-        error: 'Unable to access this document right now.',
-      });
-    }
-  }
-);
-
-// POST /api/auth/logout — Revoke JWT and clear session cookie
-app.post('/api/auth/logout', verifyCsrfForMutation, async (req, res) => {
-  try {
-    const session = await authenticateRequest(req);
-    if (session && session.decoded && session.decoded.jti) {
-      pruneRevokedTokens();
-      const expMs = session.decoded.exp ? session.decoded.exp * 1000 : Date.now() + JWT_DEFAULT_SECONDS * 1000;
-      revokedTokens.set(session.decoded.jti, expMs);
-      await repo.recordAudit(session.user.id, 'LOGOUT', session.user.id, 'Customer signed out');
-    }
-  } catch {
-    // Always clear cookie even if lookup fails
-  }
-  clearSessionCookie(req, res);
-  return res.status(200).json({ message: 'Signed out successfully.' });
-});
 
 // Block access to server, config, rules, migrations, and source files
 app.use((req, res, next) => {

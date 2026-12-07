@@ -113,58 +113,29 @@ document.addEventListener('DOMContentLoaded', function () {
 
                 const phone = application.contact_phone || 'N/A';
 
+                // Each document opens in a new tab through the management API, which checks the
+                // signed-in user's role and records the view in the audit log.
                 const documentNames = documents.length
                     ? documents.map(function (document) {
+                        const href = '/api/management/partners/' +
+                            encodeURIComponent(application.id) +
+                            '/documents/' +
+                            encodeURIComponent(document.id);
                         return `
                             <div class="document-item">
-                                 <span>${escapeHTML(document.original_file_name)}</span>
-                                 <button
-                                     type="button"
-                                     class="view-document-btn"
-                                     data-document-id="${escapeHTML(document.id)}"
-                                 >
-                                      View
-                                 </button>
-                             </div>
-                         `;
+                                <span>${escapeHTML(document.original_file_name)}</span>
+                                <a
+                                    class="view-document-btn"
+                                    href="${escapeHTML(href)}"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                >
+                                    View
+                                </a>
+                            </div>
+                        `;
                     }).join('')
                     : 'No documents uploaded';
-
-                table.querySelectorAll('.view-document-btn').forEach(function (button) {
-    button.addEventListener('click', async function () {
-        const documentId = button.dataset.documentId;
-
-        button.disabled = true;
-        button.textContent = 'Opening...';
-
-        try {
-            const response = await fetch(
-                `/api/admin/applications/documents/${encodeURIComponent(documentId)}`,
-                {
-                    method: 'GET',
-                    credentials: 'same-origin',
-                    headers: {
-                        Accept: 'application/json'
-                    }
-                }
-            );
-
-            const result = await response.json();
-
-            if (!response.ok || !result.signedUrl) {
-                throw new Error(result.error || 'Unable to open document.');
-            }
-
-            window.open(result.signedUrl, '_blank', 'noopener,noreferrer');
-        } catch (error) {
-            console.error('Document viewing error:', error);
-            alert(error.message);
-        } finally {
-            button.disabled = false;
-            button.textContent = 'View';
-        }
-    });
-});
 
                 return `
                     <tr>
