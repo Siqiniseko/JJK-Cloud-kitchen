@@ -95,13 +95,13 @@ const SESSION_COOKIE_NAME = 'jjk_session';
 const RESET_CODE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const RESET_MAX_ATTEMPTS = 5;
 
-// Every role uses the role-aware workspace at /app.
+// Customers have their own page; admins have the admin page; every other role uses the workspace at /app.
 const ROLE_DASHBOARD_ROUTES = Object.freeze({
   CENTRAL_OPERATIONS_MANAGER: '/app',
   ADMIN: '/admin.html',
   KITCHEN_MANAGER: '/app',
   KITCHEN_STAFF: '/app',
-  CUSTOMER: '/app',
+  CUSTOMER: '/Customer.html',
   FULFILMENT_OPERATOR: '/app',
   VIEWER_AUDITOR: '/app',
 });
@@ -334,7 +334,10 @@ function toUserDto(user) {
     role: user.role,
     accountType: user.partnerApplication ? 'kitchen_partner' : user.accountType || 'customer',
     partnerApplication: user.partnerApplication || null,
-    dashboardRoute: ROLE_DASHBOARD_ROUTES[user.role] || ROLE_DASHBOARD_ROUTES.CUSTOMER,
+    // Kitchen partner applicants are still CUSTOMER accounts, but follow their application in /app.
+    dashboardRoute: user.partnerApplication && user.role === 'CUSTOMER'
+      ? '/app'
+      : ROLE_DASHBOARD_ROUTES[user.role] || '/app',
     active: user.active,
     createdAt: user.createdAt,
   };
@@ -824,7 +827,13 @@ app.get(['/', '/signin.html'], (_req, res) => {
   res.sendFile(path.join(__dirname, 'index.html'));
 });
 
-// Role-aware workspace (customer ordering, kitchen, fulfilment, operations, auditor).
+// Customer page: home, menu & ordering, order tracking and details. Explicit routes so any
+// spelling works on case-sensitive servers (e.g. the Linux Docker image).
+app.get(['/customer', '/customer/', '/customer.html', '/Customer.html'], (_req, res) => {
+  res.sendFile(path.join(__dirname, 'Customer.html'));
+});
+
+// Role-aware workspace (kitchen, fulfilment, operations, auditor, kitchen applicants).
 app.get(['/app', '/app/'], (_req, res) => {
   res.sendFile(path.join(__dirname, 'app.html'));
 });

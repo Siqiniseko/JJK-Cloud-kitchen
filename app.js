@@ -156,6 +156,7 @@
   }
 
   function renderOrder(o) {
+    state.drawerStatus = o.status;
     var body = $('[data-drawer-body]');
     var kids = [
       el('h2', { text: 'Order ' + o.orderNumber, attrs: { id: 'drawer-title' } }),
@@ -173,7 +174,7 @@
     kids.push(el('h3', { text: 'Items' }), lines);
 
     var dl = el('dl', { className: 'ui-dl' });
-    [['Customer', o.customerName], ['Phone', o.customerPhone], ['Area', o.serviceArea], ['Address', o.deliveryAddress], ['Notes', o.notes],
+    [isCustomer() ? ['Kitchen', o.kitchen.name] : ['Customer', o.customerName], isCustomer() ? ['Method', humanize(o.fulfilmentMethod)] : ['Phone', o.customerPhone], ['Area', o.serviceArea], ['Address', o.deliveryAddress], ['Notes', o.notes],
       ['Payment', o.payment ? humanize(o.payment.status) + ' · ' + o.payment.reference + ' (sandbox)' : null],
       ['Fulfilment', o.fulfilment ? humanize(o.fulfilment.status) + (o.fulfilment.assignedToMe ? ' · assigned to you' : '') : null],
       ['Handed to', o.fulfilment && o.fulfilment.handoverTo],
@@ -309,9 +310,13 @@
     return el('div', { className: 'ws-panel' }, [
       el('strong', { text: 'How was your order?' }), stars, comment,
       el('label', { className: 'ws-check' }, [complaint, 'This is a complaint']),
-      btn('Send feedback', function () {
-        api(base + '/feedback', { method: 'POST', body: { rating: rating, comment: comment.value, isComplaint: complaint.checked } })
-          .then(function (d) { afterAction(d, 'Thank you for your feedback.'); }).catch(fail);
+      btn('Send feedback', function (e) {
+        if (!rating) return toast('Tap a star to rate your order.', true);
+        if (complaint.checked && comment.value.trim().length < 5) { comment.focus(); return toast('Please tell us what went wrong.', true); }
+        e.target.disabled = true;
+        api(base + '/feedback', { method: 'POST', body: { rating: rating, comment: comment.value.trim(), isComplaint: complaint.checked } })
+          .then(function (d) { afterAction(d, complaint.checked ? 'Complaint received. Our team will look into it.' : 'Thank you for your feedback.'); })
+          .catch(function (err) { e.target.disabled = false; fail(err); });
       }, 'is-primary'),
     ]);
   }
@@ -323,7 +328,11 @@
     } }, [
       el('div', { className: 'ws-card-top' }, [el('span', { className: 'ws-card-num', text: o.orderNumber }), pill(o.status)]),
       el('div', { className: 'ws-card-items', text: o.items.map(function (i) { return i.quantity + '× ' + i.name; }).join(', ') }),
-      el('div', { className: 'ws-card-meta' }, [el('span', { text: humanize(o.fulfilmentMethod) + ' · ' + o.customerName }), el('span', { text: ago(o.createdAt) })]),
+      // Customers see where their food comes from and what it cost; staff see who ordered.
+      isCustomer()
+        ? el('div', { className: 'ws-card-meta' }, [el('span', { text: o.kitchen.name + ' · ' + humanize(o.fulfilmentMethod) + ' · ' + money(o.totalCents) }), el('span', { text: isActiveOrder(o) ? ago(o.createdAt) : when(o.createdAt) })])
+        : el('div', { className: 'ws-card-meta' }, [el('span', { text: humanize(o.fulfilmentMethod) + ' · ' + o.customerName }), el('span', { text: ago(o.createdAt) })]),
+      isCustomer() && isActiveOrder(o) ? progressBar(o) : null,
     ]);
     if (quick && quick.length) card.appendChild(el('div', { className: 'ui-actions' }, quick));
     return card;
@@ -343,111 +352,333 @@
   }
 
   // ------------------------------------------------------------------ customer
-  var cart = { items: new Map(), area: '', method: 'COLLECTION', address: '', notes: '' };
+  var FINISHED = ['COMPLETED', 'CANCELLED', 'REFUNDED', 'REJECTED'];
+  var NOT_PAID = ['PLACED', 'PAYMENT_FAILED', 'REJECTED', 'CANCELLED', 'REFUND_PENDING', 'REFUNDED'];
+  var MAX_QTY = 20;
+  var cart = { items: new Map(), area: '', method: 'COLLECTION', address: '', notes: '', restored: false };
 
+  var isCustomer = function () { return state.me && state.me.role === 'CUSTOMER'; };
+  var isActiveOrder = function (o) { return FINISHED.indexOf(o.status) < 0; };
+
+  function firstName() { return String(state.me.fullName || '').trim().split(' ')[0] || 'there'; }
+
+  // Small counter on a sidebar button (cart items, orders in progress).
+  function setNavCount(view, n) {
+    var b = $('[data-nav] button[data-view="' + view + '"]');
+    if (!b) return;
+    var badge = $('.ui-count', b);
+    if (!n) { if (badge) badge.remove(); return; }
+    if (!badge) { badge = el('span', { className: 'ui-count' }); b.appendChild(badge); }
+    badge.textContent = String(n);
+  }
+
+  function cartCount() { return Array.from(cart.items.values()).reduce(function (s, l) { return s + l.qty; }, 0); }
+
+  // The cart is kept in this browser, so a refresh or sign-in later does not lose it.
+  function cartKey() { return 'jjk-cart-' + state.me.id; }
+  function saveCart() {
+    setNavCount('order', cartCount());
+    try {
+      localStorage.setItem(cartKey(), JSON.stringify({
+        area: cart.area, method: cart.method, notes: cart.notes,
+        items: Array.from(cart.items.values()).map(function (l) { return { id: l.item.id, qty: l.qty }; }),
+      }));
+    } catch (e) { /* storage blocked: the cart simply won't survive a refresh */ }
+  }
+  function savedCart() {
+    try {
+      var s = JSON.parse(localStorage.getItem(cartKey()) || 'null');
+      return s && typeof s === 'object' ? s : null;
+    } catch (e) { return null; }
+  }
+
+  function updateOrderBadge(orders) { setNavCount('myorders', orders.filter(isActiveOrder).length); }
+
+  function progressBar(o) {
+    var steps = ['Paid', 'Accepted', 'Preparing', o.fulfilmentMethod === 'DELIVERY' ? 'On the way' : 'Ready', 'Completed'];
+    var rank = { PLACED: 0, PAYMENT_FAILED: 0, PAYMENT_CONFIRMED: 1, ACCEPTED: 2, PREPARING: 3, QUALITY_CHECKED: 3, READY_FOR_COLLECTION: 4, OUT_FOR_DELIVERY: 4, COMPLETED: 5 }[o.status];
+    if (rank === undefined) return null;
+    return el('div', { className: 'ws-track', attrs: { 'aria-label': 'Progress: ' + rank + ' of 5 steps done' } }, [
+      el('div', { className: 'ws-progress' }, steps.map(function (_s, i) { return el('span', { className: i < rank ? 'is-done' : '' }); })),
+      el('div', { className: 'ws-progress-labels' }, steps.map(function (s, i) { return el('span', { className: i < rank ? 'is-done' : '', text: s }); })),
+    ]);
+  }
+
+  function customerQuick(o) {
+    if (o.canPay) return [btn('Pay ' + money(o.totalCents), function () { openOrder(o.id); }, 'is-primary')];
+    if (o.canGiveFeedback) return [btn('Rate order', function () { openOrder(o.id); })];
+    return [btn(isActiveOrder(o) ? 'Track order' : 'View details', function () { openOrder(o.id); })];
+  }
+
+  // ---- Home
+  function viewHome(main) {
+    var body = el('div', { className: 'ws-stack' }, [el('p', { className: 'ws-empty', text: 'Loading your orders…' })]);
+    main.replaceChildren(
+      header('WELCOME', 'Hi, ' + firstName() + '!', 'Track your orders or find something new to eat.', btn('Order food', function () { show('order'); }, 'is-primary ws-cta')),
+      body
+    );
+
+    return Promise.all([api('/api/orders'), api('/api/me/profile')]).then(function (r) {
+      var orders = r[0].orders;
+      var profile = r[1];
+      updateOrderBadge(orders);
+      var active = orders.filter(isActiveOrder);
+      var past = orders.filter(function (o) { return !isActiveOrder(o); });
+      var toPay = orders.filter(function (o) { return o.canPay; });
+      var toRate = orders.filter(function (o) { return o.canGiveFeedback; });
+      var spent = orders.filter(function (o) { return NOT_PAID.indexOf(o.status) < 0; }).reduce(function (s, o) { return s + o.totalCents; }, 0);
+
+      function stat(label, value, attention) {
+        return el('div', { className: 'ui-stat' + (attention ? ' is-attention' : '') }, [el('p', { className: 'ui-stat-label', text: label }), el('p', { className: 'ui-stat-value', text: value })]);
+      }
+
+      var kids = [el('div', { className: 'ui-stats' }, [
+        stat('In progress', String(active.length), active.length > 0),
+        stat('Completed', String(orders.filter(function (o) { return o.status === 'COMPLETED'; }).length)),
+        stat('Total spent', money(spent)),
+        el('div', { className: 'ui-stat' }, [el('p', { className: 'ui-stat-label', text: 'Delivering to' }),
+          el('p', { className: 'ws-stat-text', text: profile.defaultAddress || 'No address saved yet' }),
+          profile.defaultAddress ? null : el('button', { className: 'ui-link-button ws-dark-link', text: 'Add address', attrs: { type: 'button' }, on: { click: function () { show('profile'); } } })]),
+      ])];
+
+      if (toPay.length) {
+        kids.push(el('div', { className: 'ws-alert' }, [
+          el('span', { text: toPay.length === 1 ? 'Order ' + toPay[0].orderNumber + ' is waiting for payment. The kitchen only starts once it is paid.' : toPay.length + ' orders are waiting for payment. The kitchen only starts once they are paid.' }),
+          btn(toPay.length === 1 ? 'Pay now' : 'View orders', function () { if (toPay.length === 1) openOrder(toPay[0].id); else show('myorders'); }, 'is-primary'),
+        ]));
+      }
+
+      kids.push(el('section', { className: 'ui-card' }, [
+        el('div', { className: 'ws-card-head' }, [el('h2', { text: 'Orders in progress' }), active.length ? el('span', { className: 'ui-muted', text: 'Updates automatically' }) : null]),
+        active.length
+          ? el('div', { className: 'ws-order-list' }, active.map(function (o) { return orderCard(o, customerQuick(o)); }))
+          : el('div', { className: 'ws-empty' }, [el('p', { text: 'Nothing cooking right now.' }), btn('Browse the menu', function () { show('order'); }, 'is-primary')]),
+      ]));
+
+      if (past.length) {
+        kids.push(el('section', { className: 'ui-card' }, [
+          el('div', { className: 'ws-card-head' }, [el('h2', { text: toRate.length ? 'Recent orders · ' + toRate.length + ' to rate' : 'Recent orders' }),
+            el('button', { className: 'ui-link-button ws-dark-link', text: 'See all', attrs: { type: 'button' }, on: { click: function () { show('myorders'); } } })]),
+          el('div', { className: 'ws-order-list' }, past.slice(0, 3).map(function (o) { return orderCard(o, customerQuick(o)); })),
+        ]));
+      }
+      body.replaceChildren.apply(body, kids);
+    }).catch(function (e) { body.replaceChildren(el('p', { className: 'ws-empty', text: e.message })); });
+  }
+
+  // ---- Order food
   function viewOrderFood(main) {
     var areaSel = select([['', 'Loading areas…']], '', { 'aria-label': 'Service area' });
-    var menuWrap = el('div', { className: 'ui-main', attrs: { style: 'padding:0' } });
-    var cartWrap = el('aside', { className: 'ws-cart', attrs: { 'aria-label': 'Your order' } });
+    var search = input({ type: 'search', placeholder: 'Search the menu', 'aria-label': 'Search the menu' });
+    var menuWrap = el('div', { className: 'ws-menu' });
+    var cartWrap = el('aside', { className: 'ws-cart', attrs: { 'aria-label': 'Your order', id: 'ws-cart' } });
+    var cartBar = el('button', { className: 'ws-cart-bar', attrs: { type: 'button' }, on: { click: function () { cartWrap.scrollIntoView({ behavior: 'smooth', block: 'start' }); } } });
     main.replaceChildren(
-      header('ORDER', 'What are you craving?', 'Choose your area to see what nearby kitchens are cooking.', field('Service area', areaSel)),
-      el('div', { className: 'ws-grid-menu' }, [menuWrap, cartWrap])
+      header('ORDER', 'What are you craving?', 'Choose your area to see what nearby kitchens are cooking.',
+        el('div', { className: 'ws-tools' }, [field('Service area', areaSel), field('Search', search)])),
+      el('div', { className: 'ws-grid-menu' }, [menuWrap, cartWrap]),
+      cartBar
     );
     var menuData = null;
+    var cartError = '';
+
+    function itemsById() {
+      var m = new Map();
+      (menuData ? menuData.categories : []).forEach(function (c) { c.items.forEach(function (i) { m.set(i.id, i); }); });
+      return m;
+    }
 
     function renderMenu() {
-      if (!menuData) { menuWrap.replaceChildren(el('p', { className: 'ws-empty', text: 'Choose a service area to see the menu.' })); return; }
+      if (!menuData) {
+        menuWrap.replaceChildren(el('p', { className: 'ws-empty', text: areaSel.options.length > 1 ? 'Choose a service area to see the menu.' : 'No kitchens are taking orders yet. Please check back soon.' }));
+        return;
+      }
+      var term = search.value.trim().toLowerCase();
       var open = menuData.kitchens.filter(function (k) { return k.acceptingOrders; });
-      var kids = [el('p', { className: 'ui-muted', text: open.length
+      var kids = [el('p', { className: 'ws-kitchens', text: open.length
         ? open.length + ' kitchen' + (open.length > 1 ? 's' : '') + ' cooking in ' + menuData.serviceArea + ': ' + open.map(function (k) { return k.name; }).join(', ')
         : 'No kitchens in ' + menuData.serviceArea + ' are taking orders right now.' })];
+      var shown = 0;
       menuData.categories.forEach(function (c) {
-        kids.push(el('section', { className: 'ws-category' }, [el('h2', { text: c.name }), el('div', { className: 'ws-items' }, c.items.map(function (i) {
-          return el('article', { className: 'ws-item' + (i.available ? '' : ' is-unavailable') }, [
+        var items = c.items.filter(function (i) { return !term || (i.name + ' ' + (i.description || '') + ' ' + c.name).toLowerCase().indexOf(term) >= 0; });
+        if (!items.length) return;
+        shown += items.length;
+        kids.push(el('section', { className: 'ws-category' }, [el('h2', { text: c.name }), el('div', { className: 'ws-items' }, items.map(function (i) {
+          var line = cart.items.get(i.id);
+          var control = !i.available
+            ? el('span', { className: 'ui-muted', text: 'Unavailable' })
+            : line
+              ? el('span', { className: 'ws-qty' }, [
+                  el('button', { text: '−', attrs: { type: 'button', 'aria-label': 'Remove one ' + i.name }, on: { click: function () { changeQty(i, -1); } } }),
+                  el('span', { text: String(line.qty), attrs: { 'aria-label': line.qty + ' in your order' } }),
+                  el('button', { text: '+', attrs: { type: 'button', 'aria-label': 'Add one more ' + i.name }, on: { click: function () { changeQty(i, 1); } } }),
+                ])
+              : btn('Add', function () { changeQty(i, 1); }, 'is-primary');
+          return el('article', { className: 'ws-item' + (i.available ? '' : ' is-unavailable') + (line ? ' is-in-cart' : '') }, [
             el('h3', { text: i.name }), el('p', { text: i.description || '' }),
             i.allergens ? el('p', { className: 'ws-allergens', text: 'Allergens: ' + i.allergens }) : null,
-            el('div', { className: 'ws-item-foot' }, [el('span', { className: 'ws-price', text: money(i.priceCents) }),
-              i.available ? btn('Add', function () { addToCart(i); }, 'is-primary') : el('span', { className: 'ui-muted', text: 'Unavailable' })]),
+            el('div', { className: 'ws-item-foot' }, [el('span', { className: 'ws-price', text: money(i.priceCents) }), control]),
           ]);
         }))]));
       });
+      if (!shown) kids.push(el('p', { className: 'ws-empty', text: term ? 'Nothing on the menu matches "' + search.value.trim() + '".' : 'This area has no menu items yet.' }));
       menuWrap.replaceChildren.apply(menuWrap, kids);
     }
 
-    function addToCart(i) {
+    function changeQty(i, delta) {
       var line = cart.items.get(i.id) || { item: i, qty: 0 };
-      if (line.qty >= 20) return toast('At most 20 of one item.', true);
-      line.qty += 1;
-      cart.items.set(i.id, line);
+      if (line.qty + delta > MAX_QTY) return toast('You can order at most ' + MAX_QTY + ' of one item.', true);
+      line.qty += delta;
+      if (line.qty <= 0) cart.items.delete(i.id); else cart.items.set(i.id, line);
+      cartError = '';
+      saveCart();
+      renderMenu();
       renderCart();
     }
 
-    function renderCart() {
+    function totals() {
       var lines = Array.from(cart.items.values());
       var subtotal = lines.reduce(function (s, l) { return s + l.item.priceCents * l.qty; }, 0);
       var fee = cart.method === 'DELIVERY' && menuData ? menuData.deliveryFeeCents : 0;
+      return { lines: lines, subtotal: subtotal, fee: fee, total: subtotal + fee };
+    }
+
+    function renderCart() {
+      var t = totals();
+      var count = cartCount();
       var seg = el('div', { className: 'ws-segment', attrs: { role: 'radiogroup', 'aria-label': 'Collection or delivery' } }, ['COLLECTION', 'DELIVERY'].map(function (m) {
         var r = input({ type: 'radio', name: 'method', value: m });
         r.checked = cart.method === m;
-        r.addEventListener('change', function () { cart.method = m; renderCart(); });
-        return el('label', {}, [r, humanize(m)]);
+        r.addEventListener('change', function () { cart.method = m; cartError = ''; saveCart(); renderCart(); });
+        return el('label', {}, [r, m === 'DELIVERY' ? 'Delivery' + (menuData && menuData.deliveryFeeCents ? ' · ' + money(menuData.deliveryFeeCents) : '') : 'Collect']);
       }));
-      var addr = textarea({ placeholder: 'Street address, complex/unit, landmark', maxlength: '300' });
+      var addr = textarea({ placeholder: 'Street address, complex/unit, landmark', maxlength: '300', rows: '2' });
       addr.value = cart.address;
       addr.addEventListener('input', function () { cart.address = addr.value; });
-      var notes = input({ placeholder: 'e.g. no onions', maxlength: '300' });
+      var notes = input({ placeholder: 'e.g. no onions, extra sauce', maxlength: '300' });
       notes.value = cart.notes;
-      notes.addEventListener('input', function () { cart.notes = notes.value; });
-      var place = btn(lines.length ? 'Place order · ' + money(subtotal + fee) : 'Add items to order', placeOrder, 'is-primary');
-      place.disabled = !lines.length || !menuData;
+      notes.addEventListener('input', function () { cart.notes = notes.value; saveCart(); });
+      var place = btn(t.lines.length ? 'Place order · ' + money(t.total) : 'Add items to order', placeOrder, 'is-primary ws-place');
+      place.disabled = !t.lines.length || !menuData;
+
       cartWrap.replaceChildren.apply(cartWrap, [
-        el('h2', { text: 'Your order' }),
-        lines.length ? null : el('p', { className: 'ui-muted', text: 'Your cart is empty.' }),
-      ].concat(lines.map(function (l) {
+        el('div', { className: 'ws-card-head' }, [el('h2', { text: 'Your order' }),
+          t.lines.length ? el('button', { className: 'ui-link-button ws-dark-link', text: 'Clear', attrs: { type: 'button' }, on: { click: function () {
+            if (!window.confirm('Remove everything from your order?')) return;
+            cart.items.clear(); saveCart(); renderMenu(); renderCart();
+          } } }) : null]),
+        t.lines.length ? null : el('p', { className: 'ui-muted', text: 'Your cart is empty. Tap "Add" on anything you like.' }),
+      ].concat(t.lines.map(function (l) {
         return el('div', { className: 'ws-cart-line' }, [
           el('span', { text: l.item.name }), el('span', { text: money(l.item.priceCents * l.qty) }),
           el('span', { className: 'ws-qty' }, [
-            el('button', { text: '−', attrs: { type: 'button', 'aria-label': 'Remove one ' + l.item.name }, on: { click: function () { l.qty -= 1; if (!l.qty) cart.items.delete(l.item.id); renderCart(); } } }),
+            el('button', { text: '−', attrs: { type: 'button', 'aria-label': 'Remove one ' + l.item.name }, on: { click: function () { changeQty(l.item, -1); } } }),
             el('span', { text: String(l.qty) }),
-            el('button', { text: '+', attrs: { type: 'button', 'aria-label': 'Add one ' + l.item.name }, on: { click: function () { addToCart(l.item); } } }),
+            el('button', { text: '+', attrs: { type: 'button', 'aria-label': 'Add one ' + l.item.name }, on: { click: function () { changeQty(l.item, 1); } } }),
           ]),
         ]);
       })).concat([
         seg,
         cart.method === 'DELIVERY' ? field('Delivery address', addr) : null,
-        field('Notes for the kitchen', notes),
+        field('Notes for the kitchen (optional)', notes),
         el('div', { className: 'ws-totals' }, [
-          el('div', {}, [el('span', { text: 'Subtotal' }), el('span', { text: money(subtotal) })]),
-          fee ? el('div', {}, [el('span', { text: 'Delivery' }), el('span', { text: money(fee) })]) : null,
-          el('div', { className: 'ws-total' }, [el('span', { text: 'Total' }), el('span', { text: money(subtotal + fee) })]),
+          el('div', {}, [el('span', { text: 'Subtotal' }), el('span', { text: money(t.subtotal) })]),
+          t.fee ? el('div', {}, [el('span', { text: 'Delivery' }), el('span', { text: money(t.fee) })]) : null,
+          el('div', { className: 'ws-total' }, [el('span', { text: 'Total' }), el('span', { text: money(t.total) })]),
         ].filter(Boolean)),
+        cartError ? el('p', { className: 'ui-form-error', text: cartError, attrs: { role: 'alert' } }) : null,
         place,
+        t.lines.length ? el('p', { className: 'ws-fine', text: 'You pay on the next step. The kitchen starts once payment is confirmed.' }) : null,
       ]).filter(Boolean));
+
+      cartBar.hidden = !count;
+      cartBar.textContent = 'View your order · ' + count + ' item' + (count === 1 ? '' : 's') + ' · ' + money(t.total);
     }
 
     function placeOrder(e) {
+      var t = totals();
+      if (cart.method === 'DELIVERY' && cart.address.trim().length < 5) {
+        cartError = 'Enter your delivery address (at least 5 characters).';
+        renderCart();
+        var box = $('textarea', cartWrap);
+        if (box) box.focus();
+        return;
+      }
       e.target.disabled = true;
+      e.target.textContent = 'Placing your order…';
       api('/api/orders', { method: 'POST', body: {
-        serviceArea: cart.area, fulfilmentMethod: cart.method, deliveryAddress: cart.address, notes: cart.notes,
-        items: Array.from(cart.items.values()).map(function (l) { return { menuItemId: l.item.id, quantity: l.qty }; }),
+        serviceArea: cart.area, fulfilmentMethod: cart.method,
+        deliveryAddress: cart.method === 'DELIVERY' ? cart.address.trim() : '', notes: cart.notes.trim(),
+        items: t.lines.map(function (l) { return { menuItemId: l.item.id, quantity: l.qty }; }),
       } }).then(function (d) {
         cart.items.clear();
         cart.notes = '';
+        cartError = '';
+        saveCart();
+        renderMenu();
         renderCart();
-        toast('Order ' + d.order.orderNumber + ' placed with ' + d.order.kitchen.name + '. Complete payment to send it to the kitchen.');
+        api('/api/orders').then(function (o) { updateOrderBadge(o.orders); }).catch(function () {});
+        toast('Order ' + d.order.orderNumber + ' placed with ' + d.order.kitchen.name + '. Pay now to send it to the kitchen.');
         openOrder(d.order.id);
-      }).catch(function (err) { e.target.disabled = false; toast(err.message + (err.details && err.details.length ? ' ' + err.details.join(' ') : ''), true); });
+      }).catch(function (err) {
+        cartError = err.message + (err.details && err.details.length ? ' ' + err.details.join(' ') : '');
+        renderCart();
+      });
     }
 
     function loadMenu() {
       if (!cart.area) { menuData = null; renderMenu(); renderCart(); return; }
-      api('/api/catalog/menu?area=' + encodeURIComponent(cart.area)).then(function (d) { menuData = d; renderMenu(); renderCart(); }).catch(fail);
+      var area = cart.area;
+      menuWrap.replaceChildren(el('p', { className: 'ws-empty', text: 'Loading the menu…' }));
+      api('/api/catalog/menu?area=' + encodeURIComponent(area)).then(function (d) {
+        if (cart.area !== area) return;
+        menuData = d;
+        // Refresh cart lines with today's menu: drop items that are gone or unavailable, update prices.
+        var byId = itemsById();
+        var saved = !cart.restored ? savedCart() : null;
+        cart.restored = true;
+        if (saved && saved.area === area && Array.isArray(saved.items)) {
+          saved.items.forEach(function (s) {
+            var item = byId.get(s.id);
+            var qty = Math.min(MAX_QTY, Math.max(0, Math.floor(Number(s.qty) || 0)));
+            if (item && item.available && qty) cart.items.set(item.id, { item: item, qty: qty });
+          });
+        }
+        var dropped = 0;
+        Array.from(cart.items.values()).forEach(function (l) {
+          var fresh = byId.get(l.item.id);
+          if (!fresh || !fresh.available) { cart.items.delete(l.item.id); dropped += 1; } else l.item = fresh;
+        });
+        if (dropped) toast(dropped + ' item' + (dropped > 1 ? 's are' : ' is') + ' no longer available and ' + (dropped > 1 ? 'were' : 'was') + ' removed from your order.', true);
+        saveCart();
+        renderMenu();
+        renderCart();
+      }).catch(function (e) { menuWrap.replaceChildren(el('p', { className: 'ws-empty', text: e.message })); });
     }
-    areaSel.addEventListener('change', function () { cart.area = areaSel.value; cart.items.clear(); loadMenu(); });
+
+    areaSel.addEventListener('change', function () {
+      if (cart.items.size && !window.confirm('Changing your area empties your cart, because kitchens differ by area. Continue?')) {
+        areaSel.value = cart.area;
+        return;
+      }
+      cart.area = areaSel.value;
+      cart.items.clear();
+      saveCart();
+      loadMenu();
+    });
+    search.addEventListener('input', renderMenu);
 
     Promise.all([api('/api/catalog/areas'), api('/api/me/profile')]).then(function (res) {
       var areas = res[0].areas;
       var profile = res[1];
+      if (!cart.restored) {
+        var saved = savedCart();
+        if (saved) {
+          if (saved.area && areas.indexOf(saved.area) >= 0) cart.area = saved.area;
+          if (saved.method === 'DELIVERY' || saved.method === 'COLLECTION') cart.method = saved.method;
+          if (typeof saved.notes === 'string') cart.notes = saved.notes;
+        }
+      }
       if (!cart.area && profile.serviceArea && areas.indexOf(profile.serviceArea) >= 0) cart.area = profile.serviceArea;
       if (!cart.address && profile.defaultAddress) cart.address = profile.defaultAddress;
       if (!cart.area && areas.length === 1) cart.area = areas[0];
@@ -459,35 +690,69 @@
     renderCart();
   }
 
+  // ---- My orders
   function viewMyOrders(main) {
-    var list = el('div', { className: 'ws-board' });
-    main.replaceChildren(header('TRACKING', 'My orders', 'Follow each order from the kitchen to your door.'), list);
+    var filter = state.orderFilter || 'active';
+    var list = el('div', { className: 'ws-order-list' }, [el('p', { className: 'ws-empty', text: 'Loading your orders…' })]);
+    var tabs = el('div', { className: 'ws-tabs', attrs: { role: 'tablist', 'aria-label': 'Which orders' } });
+    main.replaceChildren(header('TRACKING', 'My orders', 'Follow each order from the kitchen to your door.', tabs), list);
+
     return api('/api/orders').then(function (d) {
-      var active = d.orders.filter(function (o) { return ['COMPLETED', 'CANCELLED', 'REFUNDED'].indexOf(o.status) < 0; });
-      var past = d.orders.filter(function (o) { return active.indexOf(o) < 0; });
-      list.replaceChildren(
-        column('In progress', active, function (o) { return o.canPay ? [btn('Pay now', function () { openOrder(o.id); }, 'is-primary')] : null; }, 'No active orders.'),
-        column('Past orders', past, function (o) { return o.canGiveFeedback ? [btn('Rate order', function () { openOrder(o.id); })] : null; }, 'No past orders yet.')
-      );
+      updateOrderBadge(d.orders);
+      var groups = {
+        active: d.orders.filter(isActiveOrder),
+        past: d.orders.filter(function (o) { return !isActiveOrder(o); }),
+        all: d.orders,
+      };
+      function render() {
+        tabs.replaceChildren.apply(tabs, [['active', 'In progress'], ['past', 'Past'], ['all', 'All']].map(function (t) {
+          return el('button', { className: 'ws-tab' + (filter === t[0] ? ' is-active' : ''), text: t[1] + ' (' + groups[t[0]].length + ')',
+            attrs: { type: 'button', role: 'tab', 'aria-selected': String(filter === t[0]) },
+            on: { click: function () { filter = t[0]; state.orderFilter = filter; render(); } } });
+        }));
+        var orders = groups[filter];
+        list.replaceChildren.apply(list, orders.length ? orders.map(function (o) { return orderCard(o, customerQuick(o)); }) : [
+          el('div', { className: 'ws-empty' }, [
+            el('p', { text: !d.orders.length ? "You haven't ordered yet." : filter === 'active' ? 'No orders in progress.' : 'No past orders yet.' }),
+            btn('Order food', function () { show('order'); }, 'is-primary'),
+          ]),
+        ]);
+      }
+      render();
     }).catch(fail);
   }
 
+  // ---- My details
   function viewProfile(main) {
-    var addr = textarea({ maxlength: '300', placeholder: 'Default delivery address' });
+    var addr = textarea({ maxlength: '300', placeholder: 'Street address, complex/unit, landmark', rows: '3' });
     var areaSel = select([['', 'No preference']], '', { 'aria-label': 'Preferred area' });
-    main.replaceChildren(header('ACCOUNT', 'My details', 'Saved details pre-fill your next order.'));
+    main.replaceChildren(header('ACCOUNT', 'My details', 'Saved details fill in your next order for you.'));
     Promise.all([api('/api/me/profile'), api('/api/catalog/areas')]).then(function (r) {
       var p = r[0];
       addr.value = p.defaultAddress || '';
-      r[1].areas.forEach(function (a) { var o = el('option', { text: a, attrs: { value: a } }); if (a === p.serviceArea) o.selected = true; areaSel.appendChild(o); });
-      main.appendChild(el('div', { className: 'ui-card', attrs: { style: 'max-width:560px' } }, [
-        el('dl', { className: 'ui-dl' }, [el('dt', { text: 'Name' }), el('dd', { text: p.fullName }), el('dt', { text: 'Email' }), el('dd', { text: p.email }), el('dt', { text: 'Phone' }), el('dd', { text: p.phoneNumber })]),
-        field('Preferred service area', areaSel), field('Default delivery address', addr),
-        btn('Save details', function () {
-          api('/api/me/profile', { method: 'PUT', body: { defaultAddress: addr.value, serviceArea: areaSel.value } }).then(function () {
-            cart.address = addr.value; cart.area = areaSel.value || cart.area; toast('Details saved.');
-          }).catch(fail);
-        }, 'is-primary'),
+      r[1].areas.concat(p.serviceArea && r[1].areas.indexOf(p.serviceArea) < 0 ? [p.serviceArea] : []).forEach(function (a) {
+        var o = el('option', { text: a, attrs: { value: a } }); if (a === p.serviceArea) o.selected = true; areaSel.appendChild(o);
+      });
+      var save = btn('Save details', function () {
+        save.disabled = true;
+        save.textContent = 'Saving…';
+        api('/api/me/profile', { method: 'PUT', body: { defaultAddress: addr.value.trim(), serviceArea: areaSel.value } }).then(function (saved) {
+          cart.address = saved.defaultAddress || cart.address;
+          if (saved.serviceArea && !cart.items.size) cart.area = saved.serviceArea;
+          toast('Your details have been saved.');
+        }).catch(fail).finally(function () { save.disabled = false; save.textContent = 'Save details'; });
+      }, 'is-primary');
+      main.appendChild(el('div', { className: 'ws-profile' }, [
+        el('div', { className: 'ui-card' }, [
+          el('h2', { text: 'Account' }),
+          el('dl', { className: 'ui-dl' }, [el('dt', { text: 'Name' }), el('dd', { text: p.fullName }), el('dt', { text: 'Email' }), el('dd', { text: p.email }), el('dt', { text: 'Phone' }), el('dd', { text: p.phoneNumber || '—' })]),
+          el('p', { className: 'ui-muted', text: 'To change your name, email or phone, please contact support.' }),
+        ]),
+        el('div', { className: 'ui-card' }, [
+          el('h2', { text: 'Delivery preferences' }),
+          field('Preferred service area', areaSel), field('Default delivery address', addr),
+          el('div', { className: 'ui-actions' }, [save]),
+        ]),
       ]));
     }).catch(fail);
   }
@@ -910,6 +1175,7 @@
 
   // ------------------------------------------------------------------ shell
   var VIEWS = {
+    home: { label: 'Home', render: viewHome, poll: true },
     order: { label: 'Order food', render: viewOrderFood },
     myorders: { label: 'My orders', render: viewMyOrders, poll: true },
     profile: { label: 'My details', render: viewProfile },
@@ -926,7 +1192,7 @@
     audit: { label: 'Audit log', render: viewAudit },
   };
   var ROLE_VIEWS = {
-    CUSTOMER: ['order', 'myorders', 'profile'],
+    CUSTOMER: ['home', 'order', 'myorders', 'profile'],
     KITCHEN_MANAGER: ['board', 'kitchen', 'reports'],
     KITCHEN_STAFF: ['board', 'kitchen'],
     FULFILMENT_OPERATOR: ['deliveries'],
@@ -955,6 +1221,16 @@
       .then(function (d) {
         if (!d || !d.user) return gate('Please sign in to continue.');
         state.me = d.user;
+        // Customers use Customer.html; staff and kitchen applicants (still CUSTOMER accounts) use /app.
+        var onCustomerPage = document.body.getAttribute('data-page') === 'customer';
+        var plainCustomer = d.user.role === 'CUSTOMER' && !d.user.partnerApplication;
+        if (onCustomerPage !== plainCustomer) {
+          var route = plainCustomer ? '/Customer.html' : (d.user.dashboardRoute && !/customer/i.test(d.user.dashboardRoute) ? d.user.dashboardRoute : '/app');
+          gate('Opening your page…');
+          $('[data-gate-link]').hidden = true;
+          location.replace(route + location.hash);
+          return;
+        }
         if (!ROLE_VIEWS[d.user.role]) return gate('Your account has no workspace yet.');
         $('[data-role-caption]').textContent = ROLE_LABEL[d.user.role];
         $('[data-me-name]').textContent = d.user.fullName;
@@ -967,10 +1243,23 @@
         $('[data-gate]').hidden = true;
         $('[data-app]').hidden = false;
         show((location.hash || '').slice(1));
+        if (isCustomer()) {
+          var saved = savedCart();
+          setNavCount('order', saved && Array.isArray(saved.items) ? saved.items.reduce(function (s, i) { return s + (Number(i.qty) || 0); }, 0) : 0);
+          if (state.view !== 'home' && state.view !== 'myorders') api('/api/orders').then(function (o) { updateOrderBadge(o.orders); }).catch(function () {});
+        }
         if (d.user.partnerApplication && d.user.role === 'CUSTOMER') {
           toast('Your kitchen partner application (' + d.user.partnerApplication.businessName + ') is ' + (STATUS[d.user.partnerApplication.status] || d.user.partnerApplication.status).toLowerCase() + '.');
         }
-        setInterval(function () { if (VIEWS[state.view].poll && $('[data-drawer]').hidden && document.visibilityState === 'visible') refreshView(); }, 15000);
+        setInterval(function () {
+          if (document.visibilityState !== 'visible') return;
+          if (VIEWS[state.view].poll && $('[data-drawer]').hidden) refreshView();
+          // A customer watching an open order sees it move. Finished orders are left alone so a review being typed is kept.
+          var id = state.drawerOrderId;
+          if (isCustomer() && id && !$('[data-drawer]').hidden && FINISHED.indexOf(state.drawerStatus) < 0) {
+            api('/api/orders/' + encodeURIComponent(id)).then(function (d) { if (state.drawerOrderId === id) renderOrder(d.order); }).catch(function () {});
+          }
+        }, 15000);
       })
       .catch(function () { gate('Unable to reach the server. Please try again.'); });
 
