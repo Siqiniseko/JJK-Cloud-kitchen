@@ -381,28 +381,71 @@ document.addEventListener('DOMContentLoaded', function () {
 
     loadStats();
 
-        // Customers page
+    // ---- Customers page -------------------------------------------------------
     let allCustomers = [];
+
+    function formatMoney(cents) {
+        return 'R ' + ((Number(cents) || 0) / 100).toLocaleString('en-ZA', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2
+        });
+    }
+
+    function setText(id, value) {
+        const element = document.getElementById(id);
+        if (element) element.textContent = value;
+    }
+
+    function customerSummary() {
+        const now = new Date();
+        const active = allCustomers.filter(function (c) { return c.active; }).length;
+        const newThisMonth = allCustomers.filter(function (c) {
+            const joined = new Date(c.createdAt);
+            return joined.getFullYear() === now.getFullYear() && joined.getMonth() === now.getMonth();
+        }).length;
+
+        setText('customerTotalCount', allCustomers.length);
+        setText('customerActiveCount', active);
+        setText('customerInactiveCount', allCustomers.length - active);
+        setText('customerNewCount', newThisMonth);
+        setText('totalCustomers', allCustomers.length);
+    }
+
+    const customerSorts = {
+        newest: function (a, b) { return String(b.createdAt).localeCompare(String(a.createdAt)); },
+        oldest: function (a, b) { return String(a.createdAt).localeCompare(String(b.createdAt)); },
+        name: function (a, b) { return String(a.fullName).localeCompare(String(b.fullName)); },
+        orders: function (a, b) { return (b.orderCount || 0) - (a.orderCount || 0); },
+        spent: function (a, b) { return (b.totalSpentCents || 0) - (a.totalSpentCents || 0); }
+    };
 
     function renderCustomers() {
         const table = document.getElementById('customersTable');
         if (!table) return;
 
-        const searchBox = document.getElementById('customerSearch');
-        const term = searchBox ? searchBox.value.trim().toLowerCase() : '';
+        const term = (document.getElementById('customerSearch')?.value || '').trim().toLowerCase();
+        const status = document.getElementById('customerStatusFilter')?.value || 'all';
+        const sort = document.getElementById('customerSort')?.value || 'newest';
 
         const visible = allCustomers.filter(function (customer) {
+            if (status === 'active' && !customer.active) return false;
+            if (status === 'inactive' && customer.active) return false;
             return !term || [customer.fullName, customer.email, customer.phoneNumber]
                 .join(' ')
                 .toLowerCase()
                 .indexOf(term) !== -1;
-        });
+        }).sort(customerSorts[sort] || customerSorts.newest);
+
+        setText(
+            'customerCountNote',
+            allCustomers.length ? 'Showing ' + visible.length + ' of ' + allCustomers.length + ' customers' : ''
+        );
 
         if (visible.length === 0) {
             table.innerHTML = `
                 <tr>
-                    <td colspan="5" class="empty-state">
-                        ${allCustomers.length ? 'No customers match your search.' : 'No customers have registered yet.'}
+                    <td colspan="8" class="empty-state">
+                        ${allCustomers.length ? 'No customers match your filters.' : 'No customers have registered yet.'}
                     </td>
                 </tr>
             `;
@@ -410,8 +453,10 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         table.innerHTML = visible.map(function (customer) {
-            const label = customer.active ? 'ACTIVE' : 'INACTIVE';
-            const badge = customer.active ? 'active' : 'declined';
+            const id = escapeHTML(customer.id);
+            const toggle = customer.active
+                ? `<button type="button" class="row-btn row-btn-danger" data-customer-action="deactivate" data-id="${id}">Deactivate</button>`
+                : `<button type="button" class="row-btn row-btn-success" data-customer-action="activate" data-id="${id}">Activate</button>`;
 
             return `
                 <tr>
@@ -419,7 +464,15 @@ document.addEventListener('DOMContentLoaded', function () {
                     <td>${escapeHTML(customer.email)}</td>
                     <td>${escapeHTML(customer.phoneNumber || 'N/A')}</td>
                     <td>${escapeHTML(formatDate(customer.createdAt))}</td>
-                    <td><span class="doc-status doc-status-${badge}">${label}</span></td>
+                    <td>${escapeHTML(customer.orderCount || 0)}</td>
+                    <td>${escapeHTML(formatMoney(customer.totalSpentCents))}</td>
+                    <td><span class="doc-status doc-status-${customer.active ? 'active' : 'inactive'}">${customer.active ? 'ACTIVE' : 'INACTIVE'}</span></td>
+                    <td>
+                        <div class="row-actions">
+                            <button type="button" class="row-btn" data-customer-action="view" data-id="${id}">View</button>
+                            ${toggle}
+                        </div>
+                    </td>
                 </tr>
             `;
         }).join('');
@@ -429,6 +482,9 @@ document.addEventListener('DOMContentLoaded', function () {
         const table = document.getElementById('customersTable');
         if (!table) return;
 
+        const refreshBtn = document.getElementById('customerRefresh');
+        if (refreshBtn) refreshBtn.disabled = true;
+
         try {
             const response = await fetch('/api/admin/customers', {
                 method: 'GET',
@@ -436,23 +492,170 @@ document.addEventListener('DOMContentLoaded', function () {
                 headers: { Accept: 'application/json' }
             });
 
-            if (!response.ok) throw new Error('Unable to load customers.');
+            if (!response.ok) {
+                throw new Error(
+                    response.status === 401 || response.status === 403
+                        ? 'You are not authorised to view customers.'
+                        : 'Unable to load customers.'
+                );
+            }
 
             const result = await response.json();
             allCustomers = result.customers || [];
+            customerSummary();
             renderCustomers();
         } catch (error) {
             console.error('Customers loading error:', error);
             table.innerHTML = `
                 <tr>
-                    <td colspan="5" class="empty-state">${escapeHTML(error.message)}</td>
+                    <td colspan="8" class="empty-state">${escapeHTML(error.message)}</td>
                 </tr>
             `;
+        } finally {
+            if (refreshBtn) refreshBtn.disabled = false;
         }
     }
 
-    const customerSearch = document.getElementById('customerSearch');
-    if (customerSearch) customerSearch.addEventListener('input', renderCustomers);
+    // Activate / deactivate goes through the management API, which records it in the audit log
+    // and signs a deactivated customer out everywhere.
+    async function setCustomerActive(customerId, active) {
+        const customer = allCustomers.find(function (c) { return c.id === customerId; });
+        const name = customer ? customer.fullName : 'this customer';
+        const question = active
+            ? 'Activate ' + name + '? They will be able to sign in and order again.'
+            : 'Deactivate ' + name + '? They will be signed out and cannot sign in until reactivated.';
+        if (!window.confirm(question)) return false;
+
+        const result = await sendJSON(
+            '/api/management/users/' + encodeURIComponent(customerId) + '/status',
+            'PATCH',
+            { active: active }
+        );
+        if (customer) customer.active = active;
+        customerSummary();
+        renderCustomers();
+        return result;
+    }
+
+    const customerModal = document.getElementById('customerModal');
+    const customerModalBody = document.getElementById('customerModalBody');
+
+    function closeCustomerModal() {
+        if (customerModal) customerModal.hidden = true;
+    }
+
+    function renderCustomerDetail(customer) {
+        setText('customerModalTitle', customer.fullName);
+
+        const orders = customer.recentOrders || [];
+        const ordersHTML = orders.length
+            ? `
+                <div class="table-wrapper">
+                    <table>
+                        <thead>
+                            <tr><th>Order</th><th>Date</th><th>Method</th><th>Status</th><th>Total</th></tr>
+                        </thead>
+                        <tbody>
+                            ${orders.map(function (o) {
+                                return `
+                                    <tr>
+                                        <td>${escapeHTML(o.orderNumber)}</td>
+                                        <td>${escapeHTML(formatDate(o.createdAt))}</td>
+                                        <td>${escapeHTML(o.fulfilmentMethod || 'N/A')}</td>
+                                        <td>${escapeHTML(String(o.status || '').replace(/_/g, ' '))}</td>
+                                        <td>${escapeHTML(formatMoney(o.totalCents))}</td>
+                                    </tr>
+                                `;
+                            }).join('')}
+                        </tbody>
+                    </table>
+                </div>
+            `
+            : '<p class="empty-state">This customer has not placed any orders yet.</p>';
+
+        customerModalBody.innerHTML = `
+            <div class="detail-grid">
+                <div><span>Email</span><strong>${escapeHTML(customer.email)}</strong></div>
+                <div><span>Phone</span><strong>${escapeHTML(customer.phoneNumber || 'N/A')}</strong></div>
+                <div><span>Joined</span><strong>${escapeHTML(formatDate(customer.createdAt))}</strong></div>
+                <div><span>Status</span><strong><span class="doc-status doc-status-${customer.active ? 'active' : 'inactive'}">${customer.active ? 'ACTIVE' : 'INACTIVE'}</span></strong></div>
+                <div><span>Orders</span><strong>${escapeHTML(customer.orderCount)}</strong></div>
+                <div><span>Total spent</span><strong>${escapeHTML(formatMoney(customer.totalSpentCents))}</strong></div>
+                <div><span>Last order</span><strong>${escapeHTML(formatDate(customer.lastOrderAt))}</strong></div>
+                <div><span>Default address</span><strong>${escapeHTML(customer.defaultAddress || 'Not saved')}</strong></div>
+            </div>
+
+            <h3>Recent orders${orders.length < customer.orderCount ? ' (latest ' + orders.length + ')' : ''}</h3>
+            ${ordersHTML}
+
+            <div class="modal-actions">
+                ${customer.active
+                    ? `<button type="button" class="row-btn row-btn-danger" data-customer-action="deactivate" data-id="${escapeHTML(customer.id)}">Deactivate account</button>`
+                    : `<button type="button" class="row-btn row-btn-success" data-customer-action="activate" data-id="${escapeHTML(customer.id)}">Activate account</button>`}
+            </div>
+        `;
+    }
+
+    async function openCustomer(customerId) {
+        if (!customerModal || !customerModalBody) return;
+
+        setText('customerModalTitle', 'Customer');
+        customerModalBody.innerHTML = '<p class="empty-state">Loading customer...</p>';
+        customerModal.hidden = false;
+        document.getElementById('customerModalClose')?.focus();
+
+        try {
+            const response = await fetch('/api/admin/customers/' + encodeURIComponent(customerId), {
+                method: 'GET',
+                credentials: 'same-origin',
+                headers: { Accept: 'application/json' }
+            });
+            const data = await response.json().catch(function () { return {}; });
+            if (!response.ok) throw new Error(data.error || 'Unable to load this customer.');
+            renderCustomerDetail(data.customer);
+        } catch (error) {
+            customerModalBody.innerHTML = `<p class="empty-state">${escapeHTML(error.message)}</p>`;
+        }
+    }
+
+    // One click handler for the table and the details window, so buttons keep working after redraws.
+    async function handleCustomerClick(event) {
+        const button = event.target.closest('[data-customer-action]');
+        if (!button || button.disabled) return;
+
+        const id = button.dataset.id;
+        const action = button.dataset.customerAction;
+
+        if (action === 'view') {
+            openCustomer(id);
+            return;
+        }
+
+        button.disabled = true;
+        try {
+            const done = await setCustomerActive(id, action === 'activate');
+            if (done && customerModal && !customerModal.hidden) openCustomer(id);
+        } catch (error) {
+            window.alert(error.message);
+        } finally {
+            button.disabled = false;
+        }
+    }
+
+    document.getElementById('customersTable')?.addEventListener('click', handleCustomerClick);
+    customerModalBody?.addEventListener('click', handleCustomerClick);
+    document.getElementById('customerModalClose')?.addEventListener('click', closeCustomerModal);
+    customerModal?.addEventListener('click', function (event) {
+        if (event.target === customerModal) closeCustomerModal();
+    });
+    document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape') closeCustomerModal();
+    });
+
+    document.getElementById('customerSearch')?.addEventListener('input', renderCustomers);
+    document.getElementById('customerStatusFilter')?.addEventListener('change', renderCustomers);
+    document.getElementById('customerSort')?.addEventListener('change', renderCustomers);
+    document.getElementById('customerRefresh')?.addEventListener('click', loadCustomers);
 
     loadCustomers();
     

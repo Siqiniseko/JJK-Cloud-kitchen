@@ -106,6 +106,9 @@ const memDocumentsByPartner = new Map(); // partnerId -> [{ id, documentType, ..
 
 const roleIdCache = new Map();
 
+// Orders that never turned into money: left out of a customer's total spent.
+const UNPAID_ORDER_STATUSES = new Set(['PLACED', 'PAYMENT_FAILED', 'REJECTED', 'CANCELLED', 'REFUND_PENDING', 'REFUNDED']);
+
 const USER_COLUMNS =
   'id, full_name, email, phone_number, password_hash, is_active, token_version, created_at, updated_at, roles(name)';
 
@@ -562,8 +565,9 @@ const repository = {
 
   /** Customers for the admin page: CUSTOMER-role accounts that are not kitchen applicants, newest first. */
   async getCustomers() {
+    let customers;
     if (!supabase) {
-      return Array.from(memUsersById.values())
+      customers = Array.from(memUsersById.values())
         .filter((u) => u.role === 'CUSTOMER' && !u.partnerApplication)
         .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
         .map((u) => ({
@@ -574,29 +578,101 @@ const repository = {
           active: Boolean(u.active),
           createdAt: u.createdAt,
         }));
+    } else {
+      const { data: partnerRows, error: partnerErr } = await supabase.from('kitchen_partners').select('user_id');
+      if (partnerErr) throw new Error('Failed to load customers.', { cause: partnerErr });
+      const applicantIds = new Set((partnerRows || []).map((p) => p.user_id));
+
+      const { data, error } = await supabase
+        .from('users')
+        .select('id, full_name, email, phone_number, is_active, created_at, roles!inner(name)')
+        .eq('roles.name', 'CUSTOMER')
+        .order('created_at', { ascending: false });
+      if (error) throw new Error('Failed to load customers.', { cause: error });
+
+      customers = (data || [])
+        .filter((u) => !applicantIds.has(u.id))
+        .map((u) => ({
+          id: u.id,
+          fullName: u.full_name,
+          email: u.email,
+          phoneNumber: u.phone_number,
+          active: Boolean(u.is_active),
+          createdAt: u.created_at,
+        }));
     }
 
-    const { data: partnerRows, error: partnerErr } = await supabase.from('kitchen_partners').select('user_id');
-    if (partnerErr) throw new Error('Failed to load customers.', { cause: partnerErr });
-    const applicantIds = new Set((partnerRows || []).map((p) => p.user_id));
+    // Order totals per customer. If orders cannot be read, customers still load with zero orders.
+    const totals = new Map();
+    if (customers.length) {
+      try {
+        const orders = await store.list('orders', {
+          in: { customer_user_id: customers.map((c) => c.id) },
+          limit: 10000,
+        });
+        for (const o of orders) {
+          const t = totals.get(o.customer_user_id) || { orderCount: 0, totalSpentCents: 0, lastOrderAt: null };
+          t.orderCount += 1;
+          if (!UNPAID_ORDER_STATUSES.has(o.status)) t.totalSpentCents += Number(o.total_cents) || 0;
+          if (!t.lastOrderAt || String(o.created_at) > String(t.lastOrderAt)) t.lastOrderAt = o.created_at;
+          totals.set(o.customer_user_id, t);
+        }
+      } catch (err) {
+        console.error('Customer order totals error:', err instanceof Error ? err.message : 'Unknown error');
+      }
+    }
 
-    const { data, error } = await supabase
-      .from('users')
-      .select('id, full_name, email, phone_number, is_active, created_at, roles!inner(name)')
-      .eq('roles.name', 'CUSTOMER')
-      .order('created_at', { ascending: false });
-    if (error) throw new Error('Failed to load customers.', { cause: error });
+    return customers.map((c) => ({
+      ...c,
+      ...(totals.get(c.id) || { orderCount: 0, totalSpentCents: 0, lastOrderAt: null }),
+    }));
+  },
 
-    return (data || [])
-      .filter((u) => !applicantIds.has(u.id))
-      .map((u) => ({
-        id: u.id,
-        fullName: u.full_name,
-        email: u.email,
-        phoneNumber: u.phone_number,
-        active: Boolean(u.is_active),
-        createdAt: u.created_at,
-      }));
+  /** One customer for the admin page: profile, delivery address and their most recent orders. */
+  async getCustomerDetail(userId) {
+    const user = await repository.findUserById(userId);
+    if (!user || user.role !== 'CUSTOMER' || user.partnerApplication) return null;
+
+    let profile = null;
+    let orders = [];
+    try {
+      profile = await store.get('customers', { user_id: userId });
+    } catch {
+      // No customer profile row: show the account details only.
+    }
+    try {
+      orders = await store.list('orders', {
+        match: { customer_user_id: userId },
+        orderBy: 'created_at',
+        ascending: false,
+        limit: 1000,
+      });
+    } catch (err) {
+      console.error('Customer orders error:', err instanceof Error ? err.message : 'Unknown error');
+    }
+
+    return {
+      id: user.id,
+      fullName: user.fullName,
+      email: user.email,
+      phoneNumber: user.phoneNumber,
+      active: Boolean(user.active),
+      createdAt: user.createdAt,
+      defaultAddress: (profile && profile.default_address) || null,
+      orderCount: orders.length,
+      totalSpentCents: orders
+        .filter((o) => !UNPAID_ORDER_STATUSES.has(o.status))
+        .reduce((sum, o) => sum + (Number(o.total_cents) || 0), 0),
+      lastOrderAt: orders.length ? orders[0].created_at : null,
+      recentOrders: orders.slice(0, 10).map((o) => ({
+        id: o.id,
+        orderNumber: o.order_number,
+        status: o.status,
+        fulfilmentMethod: o.fulfilment_method,
+        totalCents: Number(o.total_cents) || 0,
+        createdAt: o.created_at,
+      })),
+    };
   },
 
   /** Headline numbers for the admin dashboard. */

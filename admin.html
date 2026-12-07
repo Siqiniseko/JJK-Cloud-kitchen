@@ -240,8 +240,33 @@
                             <p>View registered marketplace customers.</p>
                         </div>
 
-                        <input type="search" id="customerSearch" class="table-search"
-                               placeholder="Search name, email or phone" aria-label="Search customers">
+                        <div class="table-tools">
+                            <input type="search" id="customerSearch" class="table-search"
+                                   placeholder="Search name, email or phone" aria-label="Search customers">
+
+                            <select id="customerStatusFilter" class="table-filter" aria-label="Filter by status">
+                                <option value="all">All statuses</option>
+                                <option value="active">Active</option>
+                                <option value="inactive">Inactive</option>
+                            </select>
+
+                            <select id="customerSort" class="table-filter" aria-label="Sort customers">
+                                <option value="newest">Newest first</option>
+                                <option value="oldest">Oldest first</option>
+                                <option value="name">Name A–Z</option>
+                                <option value="orders">Most orders</option>
+                                <option value="spent">Highest spend</option>
+                            </select>
+
+                            <button type="button" id="customerRefresh" class="table-refresh">Refresh</button>
+                        </div>
+                    </div>
+
+                    <div class="customer-summary">
+                        <div><span>Total</span><strong id="customerTotalCount">0</strong></div>
+                        <div><span>Active</span><strong id="customerActiveCount">0</strong></div>
+                        <div><span>Inactive</span><strong id="customerInactiveCount">0</strong></div>
+                        <div><span>New this month</span><strong id="customerNewCount">0</strong></div>
                     </div>
 
                     <div class="table-wrapper">
@@ -252,21 +277,37 @@
                                     <th>Email</th>
                                     <th>Phone</th>
                                     <th>Joined</th>
+                                    <th>Orders</th>
+                                    <th>Total Spent</th>
                                     <th>Status</th>
+                                    <th>Actions</th>
                                 </tr>
                             </thead>
 
                             <tbody id="customersTable">
                                 <tr>
-                                    <td colspan="5" class="empty-state">
+                                    <td colspan="8" class="empty-state">
                                         Loading customers...
                                     </td>
                                 </tr>
                             </tbody>
                         </table>
                     </div>
+
+                    <p class="table-footnote" id="customerCountNote"></p>
                 </div>
-            </section>    
+            </section>
+
+            <!-- Customer details -->
+            <div class="modal-backdrop" id="customerModal" hidden>
+                <div class="modal" role="dialog" aria-modal="true" aria-labelledby="customerModalTitle">
+                    <div class="modal-header">
+                        <h2 id="customerModalTitle">Customer</h2>
+                        <button type="button" class="modal-close" id="customerModalClose" aria-label="Close">×</button>
+                    </div>
+                    <div class="modal-body" id="customerModalBody">Loading...</div>
+                </div>
+            </div>
 
             <section id="orders" class="dashboard-section">
                 <div class="content-card">

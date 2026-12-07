@@ -752,6 +752,22 @@ app.get('/api/admin/customers', requireRole(...MANAGEMENT_ROLES), async (_req, r
   }
 });
 
+// GET /api/admin/customers/:id — one customer with address and recent orders.
+// Activating / deactivating uses PATCH /api/management/users/:id/status (audited, signs the user out).
+app.get('/api/admin/customers/:id', requireRole(...MANAGEMENT_ROLES), async (req, res) => {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(req.params.id)) {
+    return res.status(404).json({ error: 'Customer not found.' });
+  }
+  try {
+    const customer = await repo.getCustomerDetail(req.params.id);
+    if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+    return res.status(200).json({ customer });
+  } catch (err) {
+    console.error('Admin customer detail error:', err instanceof Error ? err.message : 'Unknown error');
+    return res.status(500).json({ error: 'Unable to load this customer right now.' });
+  }
+});
+
 // /api/management/* — users & roles, kitchen partner approvals, audit log (operations managers)
 app.use(
   '/api/management',
