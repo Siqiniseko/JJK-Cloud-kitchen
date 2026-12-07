@@ -95,7 +95,7 @@
 
 /* Phones: the four customer menu buttons share the width instead of scrolling off-screen. */
 @media (max-width: 820px) {
-  .is-customer .ui-nav { grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)); overflow: visible; gap: 4px; }
+  .is-customer .ui-nav { display: grid; grid-auto-flow: row; grid-template-columns: repeat(4, minmax(0, 1fr)); overflow: visible; gap: 4px; }
   .is-customer .ui-nav button { justify-content: center; gap: 4px; padding: 9px 4px; font-size: 13px; text-align: center; white-space: nowrap; }
   .is-customer .ui-nav .ui-count { min-width: 18px; padding: 1px 5px; font-size: 10px; }
 }
