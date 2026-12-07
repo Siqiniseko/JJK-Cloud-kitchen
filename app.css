@@ -46,3 +46,21 @@
 .ui-pill[data-s="CANCELLED"] { background: #e3e3e3; color: #4a4a4a; }
 .ws-sandbox { font-size: 12px; color: #6a4b12; background: #fff6e4; padding: 8px 10px; border-radius: 8px; }
 .ws-toggle-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px dashed hsl(38 22% 85%); font-size: 14px; }
+
+/* Kitchen partner applicant: application progress and document review results */
+.ws-app-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 4px 0; }
+.ws-app-step { display: grid; justify-items: center; gap: 6px; padding-top: 2px; font-size: 12px; font-weight: 600; color: #6b7a73; text-align: center; position: relative; }
+.ws-app-step::before { content: ""; position: absolute; top: 15px; left: -50%; right: 50%; height: 3px; background: hsl(38 22% 85%); z-index: 0; }
+.ws-app-step:first-child::before { display: none; }
+.ws-app-step.is-done::before { background: #244d40; }
+.ws-app-dot { position: relative; z-index: 1; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: hsl(38 22% 88%); color: #4a5b54; font-size: 13px; }
+.ws-app-step.is-done { color: #1d3f34; }
+.ws-app-step.is-done .ws-app-dot { background: #244d40; color: #fff8ec; }
+.ws-app-step.is-current .ws-app-dot { box-shadow: 0 0 0 4px hsl(154 30% 40% / .2); }
+.ws-app-message { font-size: 15px; color: #1f2f29; }
+.ws-app-docs { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ws-app-docs li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 10px 12px; border: 1px solid hsl(38 22% 85%); border-radius: 10px; }
+.ws-app-docs li > div { display: grid; gap: 2px; min-width: 0; }
+.ws-app-docs li > div .ui-muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-app-docs li.is-declined { border-color: #e7b3a8; background: #fff6f3; }
+.ws-app-note { grid-column: 1 / -1; margin: 0; font-size: 13px; color: #8a2b1c; }

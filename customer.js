@@ -614,7 +614,8 @@
 
   A.hooks.onStart.push(function () {
     if (!isCustomer()) return;
-    document.body.classList.add('is-customer'); // lets customer.css fit the 4 menu buttons on phones
+    // Lets customer.css fit the 4 menu buttons on phones (partner applicants have a 5th, so they keep the wrapping menu).
+    if (!state.me.partnerApplication) document.body.classList.add('is-customer');
     var saved = savedCart();
     setNavCount('order', saved && Array.isArray(saved.items) ? saved.items.reduce(function (s, i) { return s + (Number(i.qty) || 0); }, 0) : 0);
     if (state.view !== 'home' && state.view !== 'myorders') api('/api/orders').then(function (o) { updateOrderBadge(o.orders); }).catch(function () {});

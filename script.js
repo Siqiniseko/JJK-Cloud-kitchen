@@ -681,6 +681,36 @@
     return !message;
   }
 
+  var PARTNER_DOCUMENTS = [
+    { name: 'ownerId', label: 'Owner ID', types: ['pdf', 'jpg', 'jpeg', 'png'], kinds: 'a PDF, JPG or PNG file' },
+    { name: 'cipcCertificate', label: 'CIPC certificate', types: ['pdf', 'jpg', 'jpeg', 'png'], kinds: 'a PDF, JPG or PNG file' },
+    { name: 'businessAddress', label: 'Proof of business address', types: ['pdf', 'jpg', 'jpeg', 'png'], kinds: 'a PDF, JPG or PNG file' },
+    { name: 'bankProof', label: 'Bank confirmation', types: ['pdf', 'jpg', 'jpeg', 'png'], kinds: 'a PDF, JPG or PNG file' },
+    { name: 'coaCertificate', label: 'Certificate of acceptability', types: ['pdf', 'jpg', 'jpeg', 'png'], kinds: 'a PDF, JPG or PNG file' },
+    { name: 'menu', label: 'Menu', types: ['pdf'], kinds: 'a PDF file' },
+    { name: 'kitchenBanner', label: 'Kitchen banner', types: ['jpg', 'jpeg', 'png'], kinds: 'a JPG or PNG image' },
+  ];
+  var MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
+
+  // Returns a message for the first missing or unsuitable document, or '' when all seven are fine.
+  function partnerDocumentProblem(form) {
+    for (var i = 0; i < PARTNER_DOCUMENTS.length; i++) {
+      var doc = PARTNER_DOCUMENTS[i];
+      var input = form.elements[doc.name];
+      var file = input && input.files && input.files[0];
+      var problem = '';
+      if (!file) problem = 'Please upload your ' + doc.label + ' (' + doc.kinds + ').';
+      else if (doc.types.indexOf(String(file.name.split('.').pop() || '').toLowerCase()) < 0) problem = doc.label + ' must be ' + doc.kinds + '. "' + file.name + '" is not.';
+      else if (file.size > MAX_DOCUMENT_BYTES) problem = doc.label + ' is larger than 10 MB. Please upload a smaller file.';
+      else if (!file.size) problem = doc.label + ' is an empty file. Please choose it again.';
+      if (problem) {
+        if (input) input.focus();
+        return problem;
+      }
+    }
+    return '';
+  }
+
   function setButtonLoading(button, loadingText) {
     if (!button) return function () {};
     var originalNodes = Array.from(button.childNodes);
@@ -877,6 +907,15 @@
 
       var selectedType = formType === 'signup' ? getSelectedAccountType() : 'customer';
       var isPartnerSignup = formType === 'signup' && selectedType === 'kitchen_partner';
+
+      // Check each partner document here, so a wrong file type or a big file is caught before uploading.
+      if (isPartnerSignup) {
+        var docProblem = partnerDocumentProblem(form);
+        if (docProblem) {
+          showNotice(docProblem, 'error');
+          return;
+        }
+      }
 
       var restoreSubmit = setButtonLoading(
         submitBtn,

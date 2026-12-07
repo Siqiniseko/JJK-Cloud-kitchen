@@ -198,7 +198,7 @@ function createManagementRouter({ repo, requireRole, verifyCsrf, toUserDto, vali
     const updated = await changePartnerStatus(req, partner, nextStatus, notes);
 
     return res.json({
-      message: `Status changed to ${nextStatus}.`,
+      message: `Status changed to ${nextStatus.toLowerCase().replace(/_/g, ' ')}.`,
       partner: { ...updated, allowedTransitions: rules.allowedPartnerTransitions(nextStatus) },
     });
   }));

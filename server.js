@@ -52,9 +52,10 @@ const partnerDocumentUpload = multer({
     const allowed = allowedTypes[file.fieldname];
 
     if (!allowed || !allowed.includes(file.mimetype)) {
-      return callback(
-        new Error(`Invalid file type for ${file.fieldname}.`)
-      );
+      const err = new Error(`Invalid file type for ${file.fieldname}.`);
+      err.code = 'BAD_DOCUMENT_TYPE';
+      err.field = file.fieldname;
+      return callback(err);
     }
 
     callback(null, true);
@@ -69,13 +70,29 @@ const partnerDocumentUpload = multer({
   { name: 'kitchenBanner', maxCount: 1 },
 ]);
 
+// Names and accepted formats as the applicant sees them on the sign-up form.
+const PARTNER_DOCUMENT_RULES = {
+  ownerId: 'Owner ID must be a PDF, JPG or PNG file.',
+  cipcCertificate: 'CIPC certificate must be a PDF, JPG or PNG file.',
+  businessAddress: 'Proof of business address must be a PDF, JPG or PNG file.',
+  bankProof: 'Bank confirmation must be a PDF, JPG or PNG file.',
+  coaCertificate: 'Certificate of acceptability must be a PDF, JPG or PNG file.',
+  menu: 'Menu must be a PDF file.',
+  kitchenBanner: 'Kitchen banner must be a JPG or PNG image.',
+};
+
 function handlePartnerDocumentUpload(req, res, next) {
   partnerDocumentUpload(req, res, (error) => {
     if (error) {
+      const field = error.field || error.fieldName;
+      const message = error.code === 'LIMIT_FILE_SIZE'
+        ? 'Each document must be 10 MB or smaller.'
+        : error.code === 'BAD_DOCUMENT_TYPE' && PARTNER_DOCUMENT_RULES[field]
+          ? PARTNER_DOCUMENT_RULES[field]
+          : 'One of the documents could not be uploaded. Check the files and try again.';
       return res.status(400).json({
-        error: error.code === 'LIMIT_FILE_SIZE'
-          ? 'Each document must be 10 MB or smaller.'
-          : error.message,
+        error: message,
+        fieldErrors: field && PARTNER_DOCUMENT_RULES[field] ? { [field]: message } : undefined,
       });
     }
 
@@ -719,6 +736,40 @@ app.post('/api/auth/logout', verifyCsrfForMutation, async (req, res) => {
   }
   clearSessionCookie(req, res);
   return res.status(200).json({ message: 'Signed out successfully.' });
+});
+
+// GET /api/me/application — A kitchen partner's own application: status, review notes and
+// the review result of each uploaded document (no file contents).
+app.get('/api/me/application', requireAuth, async (req, res) => {
+  try {
+    const user = req.authSession.user;
+    let partnerId = user.partnerApplication && user.partnerApplication.id;
+    if (!partnerId && typeof repo.listPartnerIdsForUser === 'function') {
+      const ids = await repo.listPartnerIdsForUser(user.id);
+      partnerId = ids && ids[0];
+    }
+    const partner = partnerId ? await repo.getPartner(partnerId) : null;
+    if (!partner || partner.userId !== user.id) return res.status(404).json({ error: 'No kitchen partner application found.' });
+    return res.status(200).json({
+      application: {
+        businessName: partner.businessName,
+        serviceArea: partner.serviceArea || (partner.kitchens && partner.kitchens[0] ? partner.kitchens[0].serviceArea : ''),
+        status: partner.status,
+        reviewNotes: partner.reviewNotes || null,
+        appliedAt: partner.appliedAt || null,
+        updatedAt: partner.updatedAt || null,
+        documents: (partner.documents || []).map((d) => ({
+          documentType: d.documentType,
+          fileName: d.originalFileName || d.fileName || '',
+          reviewStatus: d.reviewStatus || 'PENDING',
+          reviewNote: d.reviewNote || null,
+        })),
+      },
+    });
+  } catch (err) {
+    console.error('Application lookup error:', err instanceof Error ? err.message : 'Unknown error');
+    return res.status(500).json({ error: 'Unable to load your application right now.' });
+  }
 });
 
 // PUT /api/me/account — A signed-in user changes their own name, email and phone.

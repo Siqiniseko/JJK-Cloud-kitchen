@@ -9,7 +9,7 @@
     ACCEPTED: 'Accepted', REJECTED: 'Rejected', PREPARING: 'Preparing', QUALITY_CHECKED: 'Quality checked',
     READY_FOR_COLLECTION: 'Ready for collection', OUT_FOR_DELIVERY: 'Out for delivery', COMPLETED: 'Completed',
     CANCELLED: 'Cancelled', REFUND_PENDING: 'Refund pending', REFUNDED: 'Refunded',
-    APPLIED: 'Applied', UNDER_REVIEW: 'Under review', APPROVED: 'Approved', ACTIVE: 'Active', SUSPENDED: 'Suspended', CLOSED: 'Closed',
+    APPLIED: 'Applied', UNDER_REVIEW: 'Under review', APPROVED: 'Approved', ACTIVE: 'Active', SUSPENDED: 'Suspended', CLOSED: 'Closed', DECLINED: 'Declined',
   };
   var ROLE_LABEL = {
     CUSTOMER: 'CUSTOMER', KITCHEN_MANAGER: 'KITCHEN', KITCHEN_STAFF: 'KITCHEN', FULFILMENT_OPERATOR: 'FULFILMENT',
@@ -108,7 +108,11 @@
     return fetch(path, { method: opts.method || 'GET', credentials: 'same-origin', headers: headers, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined })
       .then(function (res) {
         return res.json().catch(function () { return {}; }).then(function (data) {
-          if (res.status === 401) { gate('Your session has ended. Please sign in again.'); throw new Error('Signed out.'); }
+          if (res.status === 401) {
+            // A partner whose kitchen was just approved is signed out so they come back with kitchen access.
+            gate(isApplicant() ? 'Please sign in again. If your kitchen was just approved, you will now see your kitchen workspace.' : 'Your session has ended. Please sign in again.');
+            throw new Error('Signed out.');
+          }
           if (!res.ok) {
             var fe = data.fieldErrors ? Object.keys(data.fieldErrors).map(function (k) { return data.fieldErrors[k]; }).filter(Boolean) : [];
             var e = new Error(data.error || 'Request failed.');
@@ -654,7 +658,7 @@
     owner_id: 'Owner ID', cipc_certificate: 'CIPC certificate', business_address: 'Proof of business address',
     bank_proof: 'Bank confirmation', coa_certificate: 'Certificate of acceptability', menu: 'Menu', kitchen_banner: 'Kitchen banner',
   };
-  var PARTNER_ACTION = { UNDER_REVIEW: 'Start review', APPROVED: 'Approve', ACTIVE: 'Activate', SUSPENDED: 'Suspend', CLOSED: 'Close' };
+  var PARTNER_ACTION = { UNDER_REVIEW: 'Start review', APPROVED: 'Approve', ACTIVE: 'Activate', SUSPENDED: 'Suspend', CLOSED: 'Close', DECLINED: 'Decline (documents)' };
 
   function managementMeta() {
     if (state.mgmtMeta) return Promise.resolve(state.mgmtMeta);
@@ -706,12 +710,14 @@
     if (!p.documents || !p.documents.length) docs.appendChild(el('li', { className: 'ui-muted', text: 'No documents on file.' }));
     var notes = textarea({ placeholder: 'Review notes (required when rejecting an application)', maxlength: '500', 'aria-label': 'Review notes' });
     var actions = el('div', { className: 'ui-actions' }, (p.allowedTransitions || []).map(function (next) {
-      var danger = next === 'CLOSED' || next === 'SUSPENDED';
+      var danger = next === 'CLOSED' || next === 'SUSPENDED' || next === 'DECLINED';
       var label = next === 'CLOSED' && p.status === 'APPLIED' ? 'Reject' : PARTNER_ACTION[next] || humanize(next);
       return btn(label, function () {
+        var needsReason = next === 'DECLINED' || (next === 'CLOSED' && p.status === 'APPLIED');
+        if (needsReason && notes.value.trim().length < 3) { notes.focus(); return toast('Write the reason in Review notes first. The applicant will see it.', true); }
         if (danger && !window.confirm(label + ' ' + p.businessName + '?')) return;
         return api('/api/management/partners/' + encodeURIComponent(p.id) + '/status', { method: 'PATCH', body: { status: next, notes: notes.value } })
-          .then(function (d) { toast(p.businessName + ': ' + d.message); openPartner(p.id); })
+          .then(function () { toast(p.businessName + ' is now ' + (STATUS[next] || humanize(next)).toLowerCase() + '.'); openPartner(p.id); })
           .catch(fail);
       }, danger ? 'is-danger' : 'is-primary');
     }));
@@ -811,6 +817,65 @@
     return reloadWith(main, load);
   }
 
+  // ------------------------------------------------------------------ kitchen partner applicant
+  // Partner applicants keep a CUSTOMER account until approved. They land on their application, not the food menu.
+  function isApplicant() { return Boolean(state.me && state.me.role === 'CUSTOMER' && state.me.partnerApplication); }
+
+  var DOC_REVIEW = { PENDING: 'Waiting for review', ACCEPTED: 'Accepted', DECLINED: 'Declined' };
+  var APPLICATION_STEPS = [['APPLIED', 'Applied'], ['UNDER_REVIEW', 'Under review'], ['APPROVED', 'Approved'], ['ACTIVE', 'Live']];
+  var APPLICATION_TEXT = {
+    APPLIED: 'We have your application and documents. Our team will start reviewing them soon.',
+    UNDER_REVIEW: 'Our team is checking your documents. This page updates by itself.',
+    APPROVED: 'Approved! Sign in again to open your kitchen workspace.',
+    ACTIVE: 'Your kitchen is live. Sign in again to open your kitchen workspace.',
+    SUSPENDED: 'Your kitchen is suspended. Please contact the JJKhozatech team.',
+    CLOSED: 'This application has been closed. Please contact the JJKhozatech team if you have questions.',
+    DECLINED: 'Your application was not approved because one or more documents were declined. See the reasons below.',
+  };
+
+  function viewApplication(main) {
+    var body = el('div', { className: 'ws-stack' }, [el('p', { className: 'ws-empty', text: 'Loading your application…' })]);
+    main.replaceChildren(header('KITCHEN PARTNER', 'My application', 'Follow your kitchen partner application from review to going live.'), body);
+    return reloadWith(main, function (quiet) {
+      return api('/api/me/application').then(function (d) {
+        var a = d.application;
+        state.me.partnerApplication.status = a.status;
+        var rank = APPLICATION_STEPS.map(function (st) { return st[0]; }).indexOf(a.status);
+        var ended = rank < 0;
+        var steps = el('div', { className: 'ws-app-steps', attrs: { 'aria-label': 'Application progress' } }, APPLICATION_STEPS.map(function (st, i) {
+          return el('div', { className: 'ws-app-step' + (!ended && i <= rank ? ' is-done' : '') + (!ended && i === rank ? ' is-current' : '') }, [
+            el('span', { className: 'ws-app-dot', text: String(i + 1) }), el('span', { text: st[1] }),
+          ]);
+        }));
+        var docs = el('ul', { className: 'ws-app-docs' }, a.documents.map(function (doc) {
+          return el('li', { className: 'is-' + String(doc.reviewStatus).toLowerCase() }, [
+            el('div', {}, [el('strong', { text: DOC_LABELS[doc.documentType] || humanize(doc.documentType) }), el('span', { className: 'ui-muted', text: doc.fileName })]),
+            el('span', { className: 'ui-pill', text: DOC_REVIEW[doc.reviewStatus] || humanize(doc.reviewStatus), attrs: { 'data-s': doc.reviewStatus === 'ACCEPTED' ? 'ACTIVE' : doc.reviewStatus === 'DECLINED' ? 'SUSPENDED' : 'APPLIED' } }),
+            doc.reviewNote ? el('p', { className: 'ws-app-note', text: 'Reason: ' + doc.reviewNote }) : null,
+          ]);
+        }));
+        body.replaceChildren(
+          el('div', { className: 'ui-card' }, [
+            el('div', { className: 'ui-actions' }, [el('h2', { text: a.businessName }), pill(a.status)]),
+            el('p', { className: 'ui-muted', text: (a.serviceArea ? a.serviceArea + ' · ' : '') + 'Applied ' + when(a.appliedAt) }),
+            ended ? null : steps,
+            el('p', { className: 'ws-app-message', text: APPLICATION_TEXT[a.status] || 'Your application is being processed.' }),
+            a.reviewNotes ? el('p', { className: 'ui-note', text: 'Note from our team: ' + a.reviewNotes }) : null,
+            a.status === 'APPROVED' || a.status === 'ACTIVE' ? btn('Sign in again', function () {
+              return fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } }).finally(function () { location.href = '/'; });
+            }, 'is-primary') : null,
+          ].filter(Boolean)),
+          el('div', { className: 'ui-card' }, [
+            el('h2', { text: 'Your documents' }),
+            el('p', { className: 'ui-muted', text: 'Each document is checked by our team. Declined documents show the reason.' }),
+            a.documents.length ? docs : el('p', { className: 'ui-muted', text: 'No documents on file.' }),
+          ]),
+          a.status === 'APPLIED' || a.status === 'UNDER_REVIEW' ? el('p', { className: 'ws-fine', text: 'While you wait, you can still order food as a customer from the menu.' }) : ''
+        );
+      }).catch(quiet ? function () {} : function (e) { body.replaceChildren(el('p', { className: 'ws-empty', text: e.message })); });
+    });
+  }
+
   // ------------------------------------------------------------------ shell
   var VIEWS = {
     // home, order, myorders and profile are added by customer.js
@@ -825,6 +890,7 @@
     partners: { label: 'Partner applications', render: viewPartners },
     users: { label: 'Users & roles', render: viewUsers },
     audit: { label: 'Audit log', render: viewAudit },
+    application: { label: 'My application', render: viewApplication, poll: true },
   };
   var ROLE_VIEWS = {
     CUSTOMER: ['home', 'order', 'myorders', 'profile'],
@@ -841,8 +907,13 @@
     return load();
   }
 
+  function viewsFor(me) {
+    if (me.role === 'CUSTOMER' && me.partnerApplication) return ['application'].concat(ROLE_VIEWS.CUSTOMER);
+    return ROLE_VIEWS[me.role];
+  }
+
   function show(view) {
-    var allowed = ROLE_VIEWS[state.me.role] || [];
+    var allowed = viewsFor(state.me) || [];
     if (allowed.indexOf(view) < 0) view = allowed[0];
     state.view = view;
     state.seenNew = null;
@@ -875,13 +946,14 @@
           location.replace(route + location.hash);
           return;
         }
-        if (!ROLE_VIEWS[d.user.role]) return gate('Your account has no workspace yet.');
-        if (ROLE_VIEWS[d.user.role].some(function (v) { return !VIEWS[v]; })) return gate('This page could not load completely. Please refresh.');
-        $('[data-role-caption]').textContent = ROLE_LABEL[d.user.role];
+        var myViews = viewsFor(d.user);
+        if (!myViews) return gate('Your account has no workspace yet.');
+        if (myViews.some(function (v) { return !VIEWS[v]; })) return gate('This page could not load completely. Please refresh.');
+        $('[data-role-caption]').textContent = isApplicant() ? 'PARTNER' : ROLE_LABEL[d.user.role];
         $('[data-me-name]').textContent = d.user.fullName;
-        $('[data-me-email]').textContent = d.user.email + ' · ' + humanize(d.user.role);
+        $('[data-me-email]').textContent = d.user.email + ' · ' + (isApplicant() ? 'Kitchen partner applicant' : humanize(d.user.role));
         var nav = $('[data-nav]');
-        ROLE_VIEWS[d.user.role].forEach(function (v) {
+        myViews.forEach(function (v) {
           var label = v === 'kitchen' && d.user.role === 'CENTRAL_OPERATIONS_MANAGER' ? 'Kitchens' : VIEWS[v].label;
           nav.appendChild(el('button', { text: label, attrs: { type: 'button', 'data-view': v }, on: { click: function () { show(v); } } }));
         });
@@ -889,9 +961,6 @@
         $('[data-app]').hidden = false;
         show((location.hash || '').slice(1));
         hooks.onStart.forEach(function (fn) { fn(); });
-        if (d.user.partnerApplication && d.user.role === 'CUSTOMER') {
-          toast('Your kitchen partner application (' + d.user.partnerApplication.businessName + ') is ' + (STATUS[d.user.partnerApplication.status] || d.user.partnerApplication.status).toLowerCase() + '.');
-        }
         setInterval(function () {
           if (document.visibilityState !== 'visible') return;
           if (VIEWS[state.view].poll && $('[data-drawer]').hidden) refreshView(true);
