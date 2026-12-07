@@ -1,0 +1,80 @@
+/* JJKhozatech Cloud Kitchen — customer screens (Customer.html, and /app for kitchen applicants).
+ * Loaded after ui.css and app.css. Shared pieces (panels, fields, progress bar, stars) stay in app.css. */
+
+/* ---- Menu ---- */
+.ws-category h2 { font: 800 18px var(--app-font-serif); color: #183a2f; margin: 6px 0 10px; }
+.ws-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); gap: 12px; }
+.ws-item { display: grid; gap: 6px; padding: 14px; border-radius: 12px; background: #fffdf8; border: 1px solid hsl(38 25% 86%); }
+.ws-item h3 { font: 700 15px var(--app-font-serif); color: #183a2f; }
+.ws-item p { font-size: 13px; color: #5c6b65; }
+.ws-item .ws-allergens { font-size: 12px; color: #8b6a33; }
+.ws-item-foot { display: flex; align-items: center; justify-content: space-between; margin-top: auto; padding-top: 6px; }
+.ws-price { font: 800 16px var(--app-font-serif); color: #183a2f; font-variant-numeric: tabular-nums; }
+.ws-item.is-unavailable { opacity: .55; }
+
+/* ---- Cart ---- */
+.ws-grid-menu { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
+.ws-cart { position: sticky; top: 20px; display: grid; gap: 12px; padding: 18px; border-radius: 14px; background: #fffdf8; border: 1px solid hsl(38 25% 86%); }
+.ws-cart h2 { font: 800 17px var(--app-font-serif); color: #183a2f; }
+.ws-cart-line { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; align-items: center; font-size: 14px; padding-bottom: 8px; border-bottom: 1px dashed hsl(38 22% 85%); }
+.ws-qty { display: inline-flex; align-items: center; gap: 6px; }
+.ws-qty button { width: 26px; height: 26px; border-radius: 7px; border: 1px solid hsl(38 22% 78%); font-weight: 700; cursor: pointer; }
+.ws-qty button:hover { background: hsl(40 40% 94%); }
+.ws-totals { display: grid; gap: 4px; font-size: 14px; }
+.ws-totals div { display: flex; justify-content: space-between; }
+.ws-totals .ws-total { font: 800 17px var(--app-font-serif); color: #183a2f; padding-top: 4px; border-top: 1px solid hsl(38 22% 85%); }
+.ws-segment { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.ws-segment label { display: flex; justify-content: center; padding: 9px; border-radius: 9px; border: 1px solid hsl(38 22% 80%); font: 600 13px var(--app-font-sans); cursor: pointer; }
+.ws-segment input { position: absolute; opacity: 0; pointer-events: none; }
+.ws-segment label:has(input:checked) { background: #244d40; color: #fff8ec; border-color: #244d40; }
+.ws-segment label:has(input:focus-visible) { outline: 3px solid hsl(154 22% 42% / .3); outline-offset: 2px; }
+
+/* ---- Customer experience ---- */
+.ws-stack { display: grid; gap: 18px; }
+.ws-cta { min-height: 42px; padding: 0 20px; font-size: 14px; }
+.ws-dark-link { color: #244d40; font-size: 13px; }
+.ws-stat-text { margin-top: 6px; font: 600 14px var(--app-font-sans); color: #183a2f; line-height: 1.4; word-break: break-word; }
+.ws-alert { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 14px 16px; border-radius: 12px; background: #fff6e4; border: 1px solid #e7b86a; color: #6a4b12; font-size: 14px; font-weight: 600; }
+.ws-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ws-order-list { display: grid; gap: 10px; }
+.ws-order-list .ws-card { padding: 14px 16px; }
+.ws-empty .ui-btn { margin-top: 12px; }
+.ws-track { display: grid; gap: 4px; margin-top: 2px; }
+.ws-progress-labels span.is-done { color: #244d40; font-weight: 700; }
+
+.ws-tools { display: flex; gap: 10px; flex-wrap: wrap; }
+.ws-tools .ws-field { min-width: 190px; flex: 1 1 190px; }
+.ws-menu { display: grid; gap: 8px; min-width: 0; }
+.ws-kitchens { font-size: 13px; color: #5c6b65; }
+.ws-item { transition: border-color .15s, box-shadow .15s; }
+.ws-item:hover { border-color: hsl(38 25% 74%); }
+.ws-item.is-in-cart { border-color: #496e5e; box-shadow: 0 0 0 2px hsl(154 22% 42% / .12); }
+.ws-item-foot .ws-qty span { min-width: 18px; text-align: center; font-weight: 700; }
+.ws-qty button { background: #fffdf8; color: #183a2f; }
+.ws-place { min-height: 44px; font-size: 14px; }
+.ws-fine { font-size: 12px; color: #6b7a73; text-align: center; }
+.ws-cart-bar { display: none; }
+
+.ws-tabs { display: inline-flex; gap: 4px; padding: 4px; border-radius: 11px; background: hsl(40 35% 93%); flex-wrap: wrap; }
+.ws-tab { padding: 8px 14px; border-radius: 8px; font: 700 13px var(--app-font-sans); color: #4a5b54; cursor: pointer; }
+.ws-tab:hover { color: #183a2f; }
+.ws-tab.is-active { background: #fffdf8; color: #183a2f; box-shadow: 0 1px 3px hsl(165 30% 12% / .12); }
+.ws-tab:focus-visible { outline: 3px solid hsl(154 22% 42% / .3); outline-offset: 2px; }
+
+.ws-profile { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 14px; align-items: start; max-width: 900px; }
+
+@media (max-width: 980px) {
+  /* The cart sits under the menu on small screens: a bar at the bottom jumps to it. */
+  .ws-cart-bar:not([hidden]) {
+    display: block; position: fixed; left: 16px; right: 16px; bottom: 16px; z-index: 40;
+    min-height: 48px; padding: 0 18px; border-radius: 12px; background: #244d40; color: #fff8ec;
+    font: 700 14px var(--app-font-sans); cursor: pointer; box-shadow: 0 10px 30px hsl(165 30% 12% / .3);
+  }
+  .ws-grid-menu { padding-bottom: 70px; }
+  .ws-cart { scroll-margin-top: 16px; }
+}
+
+@media (max-width: 980px) {
+  .ws-grid-menu { grid-template-columns: minmax(0, 1fr); }
+  .ws-cart { position: static; }
+}
