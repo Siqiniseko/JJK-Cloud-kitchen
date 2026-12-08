@@ -1,5 +1,5 @@
 /* JJKhozatech Cloud Kitchen — kitchen page (Kitchen.html), loaded after app.js and customer.js.
- * Kitchen managers and staff: the order board and kitchen settings (app.js) plus "Menu & photos" (here).
+ * Kitchen managers: the order board and kitchen settings (app.js) plus "Menu & photos" (here). Kitchen staff use Staff.html.
  * Partner applicants (CUSTOMER accounts until approved): "My application" (here) and ordering food (customer.js).
  * Uses the helpers app.js shares on window.JJK. All server data is rendered with textContent. */
 (function () {
@@ -73,7 +73,7 @@
 
   function viewDishes(main) {
     var body = el('div', { className: 'kd-wrap' }, [el('p', { className: 'ws-empty', text: 'Loading your menu…' })]);
-    main.replaceChildren(header('KITCHEN', 'Menu & photos', state.me.role === 'KITCHEN_STAFF' ? 'See which dishes are on today and the photos customers see.' : 'Good photos help customers choose. Add one for each dish and switch off dishes you cannot make today.'), body);
+    main.replaceChildren(header('KITCHEN', 'Menu & photos', 'Good photos help customers choose. Add one for each dish and switch off dishes you cannot make today.'), body);
     var data = null, kitchenId = null, term = '', filter = 'all';
     var search = A.input({ type: 'search', placeholder: 'Search dishes', 'aria-label': 'Search dishes' });
     // The toolbar stays in place between redraws so the search box keeps focus while typing.

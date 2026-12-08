@@ -223,3 +223,12 @@ test('kitchen manager adds a food photo that customers see on the menu', async (
   assert.equal((await menuIds()).burger.photoUrl, null);
   assert.equal((await fetch(base + item.photoUrl)).status, 404);
 });
+
+test('each kitchen role lands on its own page', async () => {
+  const route = async (email) => (await call('/api/auth/login', { method: 'POST', body: { email, password: 'DemoPass123' } })).data.user.dashboardRoute;
+  assert.equal(await route('kitchen@jjk.demo'), '/Kitchen.html');
+  assert.equal(await route('staff@jjk.demo'), '/Staff.html');
+  const page = await fetch(base + '/Staff.html');
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /data-page="staff"/);
+});

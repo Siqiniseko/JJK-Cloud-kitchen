@@ -117,7 +117,7 @@ const ROLE_DASHBOARD_ROUTES = Object.freeze({
   CENTRAL_OPERATIONS_MANAGER: '/app',
   ADMIN: '/admin.html',
   KITCHEN_MANAGER: '/Kitchen.html',
-  KITCHEN_STAFF: '/Kitchen.html',
+  KITCHEN_STAFF: '/Staff.html',
   CUSTOMER: '/Customer.html',
   FULFILMENT_OPERATOR: '/app',
   VIEWER_AUDITOR: '/app',
@@ -982,12 +982,17 @@ app.get(['/customer', '/customer/', '/customer.html', '/Customer.html'], (_req, 
   res.sendFile(path.join(__dirname, 'Customer.html'));
 });
 
-// Kitchen page (Kitchen.html + kitchen.js + kitchen.css): kitchen managers, kitchen staff and partner applicants.
+// Kitchen page (Kitchen.html + kitchen.js + kitchen.css): kitchen managers and partner applicants.
 app.get(['/kitchen', '/kitchen/', '/kitchen.html', '/Kitchen.html'], (_req, res) => {
   res.sendFile(path.join(__dirname, 'Kitchen.html'));
 });
 
-// Role-aware workspace (kitchen, fulfilment, operations, auditor).
+// Kitchen staff page (Staff.html + staff.js + staff.css).
+app.get(['/staff', '/staff/', '/staff.html', '/Staff.html'], (_req, res) => {
+  res.sendFile(path.join(__dirname, 'Staff.html'));
+});
+
+// Role-aware workspace (fulfilment, operations, auditor).
 app.get(['/app', '/app/'], (_req, res) => {
   res.sendFile(path.join(__dirname, 'app.html'));
 });

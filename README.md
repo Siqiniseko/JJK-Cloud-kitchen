@@ -21,7 +21,7 @@ The demo password is printed in the console. Set `DEMO_PASSWORD` to choose it, o
 |------|--------------|------|
 | Customer | `customer@jjk.demo` | `/Customer.html`: order food, track orders, my details |
 | Kitchen Manager | `kitchen@jjk.demo` | `/Kitchen.html`: order board, menu & food photos, kitchen settings, reports |
-| Kitchen Staff | `staff@jjk.demo` | `/Kitchen.html`: order board, menu (read-only), kitchen |
+| Kitchen Staff | `staff@jjk.demo` | `/Staff.html`: my shift (cook, quality check, hand over), today's menu, done today, my kitchen |
 | Fulfilment Operator (driver) | `driver@jjk.demo` | `/app`: deliveries and handovers |
 | Central Operations Manager | `ops@jjk.demo` | `/app`: dashboard, orders, partner applications, kitchens, menu, users, reports, feedback, audit log |
 | Viewer / Auditor | `auditor@jjk.demo` | `/app`: read-only dashboard, orders, menu, reports, feedback, audit log |
@@ -63,7 +63,8 @@ Money is stored in cents (ZAR).
 ```
 index.html, signup.html, script.js      Sign in and sign up
 Customer.html, customer.js, customer.css  Customer pages
-Kitchen.html, kitchen.js, kitchen.css     Kitchen page: order board, menu & photos, partner application
+Kitchen.html, kitchen.js, kitchen.css     Kitchen manager page: order board, menu & photos, partner application
+Staff.html, staff.js, staff.css           Kitchen staff page: order tickets, quality checks, handovers
 app.html, app.js, app.css, ui.css       Operations, driver and auditor workspace (app.js is shared by all pages)
 admin.html, admin.js, admin.css         Admin panel
 server.js                               Express server, sign-in, accounts

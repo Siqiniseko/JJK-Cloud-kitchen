@@ -12,7 +12,7 @@
     APPLIED: 'Applied', UNDER_REVIEW: 'Under review', APPROVED: 'Approved', ACTIVE: 'Active', SUSPENDED: 'Suspended', CLOSED: 'Closed', DECLINED: 'Declined',
   };
   var ROLE_LABEL = {
-    CUSTOMER: 'CUSTOMER', KITCHEN_MANAGER: 'KITCHEN', KITCHEN_STAFF: 'KITCHEN', FULFILMENT_OPERATOR: 'FULFILMENT',
+    CUSTOMER: 'CUSTOMER', KITCHEN_MANAGER: 'KITCHEN', KITCHEN_STAFF: 'STAFF', FULFILMENT_OPERATOR: 'FULFILMENT',
     CENTRAL_OPERATIONS_MANAGER: 'OPERATIONS', VIEWER_AUDITOR: 'AUDITOR',
   };
 
@@ -843,7 +843,7 @@
   var ROLE_VIEWS = {
     CUSTOMER: ['home', 'order', 'myorders', 'profile'],
     KITCHEN_MANAGER: ['board', 'dishes', 'kitchen', 'reports'],
-    KITCHEN_STAFF: ['board', 'dishes', 'kitchen'],
+    KITCHEN_STAFF: ['shift', 'todaymenu', 'done', 'mykitchen'], // added by staff.js
     FULFILMENT_OPERATOR: ['deliveries'],
     CENTRAL_OPERATIONS_MANAGER: ['dashboard', 'orders', 'partners', 'kitchen', 'menu', 'users', 'reports', 'feedback', 'audit'],
     VIEWER_AUDITOR: ['dashboard', 'orders', 'menu', 'reports', 'feedback', 'audit'],
@@ -855,7 +855,6 @@
     return load();
   }
 
-  var KITCHEN_ROLES_PAGE = ['KITCHEN_MANAGER', 'KITCHEN_STAFF'];
 
   function viewsFor(me) {
     if (me.role === 'CUSTOMER' && me.partnerApplication) return ['application'].concat(ROLE_VIEWS.CUSTOMER);
@@ -886,14 +885,14 @@
       .then(function (d) {
         if (!d || !d.user) return gate('Please sign in to continue.');
         state.me = d.user;
-        // Customers use Customer.html; kitchen managers, kitchen staff and partner applicants (still CUSTOMER
-        // accounts) use Kitchen.html; operations, fulfilment and auditors use /app.
+        // Customers use Customer.html; kitchen managers and partner applicants (still CUSTOMER accounts) use
+        // Kitchen.html; kitchen staff use Staff.html; operations, fulfilment and auditors use /app.
         var thisPage = document.body.getAttribute('data-page') || 'app';
-        var myPage = KITCHEN_ROLES_PAGE.indexOf(d.user.role) >= 0 ? 'kitchen'
+        var myPage = d.user.role === 'KITCHEN_MANAGER' ? 'kitchen' : d.user.role === 'KITCHEN_STAFF' ? 'staff'
           : d.user.role !== 'CUSTOMER' ? 'app' : d.user.partnerApplication ? 'kitchen' : 'customer';
         if (thisPage !== myPage) {
-          var route = myPage === 'customer' ? '/Customer.html' : myPage === 'kitchen' ? '/Kitchen.html'
-            : (d.user.dashboardRoute && !/customer|kitchen.html/i.test(d.user.dashboardRoute) ? d.user.dashboardRoute : '/app');
+          var route = { customer: '/Customer.html', kitchen: '/Kitchen.html', staff: '/Staff.html' }[myPage]
+            || (d.user.dashboardRoute && !/customer|kitchen|staff/i.test(d.user.dashboardRoute) ? d.user.dashboardRoute : '/app');
           gate('Opening your page…');
           $('[data-gate-link]').hidden = true;
           location.replace(route + location.hash);
