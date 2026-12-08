@@ -116,8 +116,8 @@ const RESET_MAX_ATTEMPTS = 5;
 const ROLE_DASHBOARD_ROUTES = Object.freeze({
   CENTRAL_OPERATIONS_MANAGER: '/app',
   ADMIN: '/admin.html',
-  KITCHEN_MANAGER: '/app',
-  KITCHEN_STAFF: '/app',
+  KITCHEN_MANAGER: '/Kitchen.html',
+  KITCHEN_STAFF: '/Kitchen.html',
   CUSTOMER: '/Customer.html',
   FULFILMENT_OPERATOR: '/app',
   VIEWER_AUDITOR: '/app',
@@ -351,9 +351,9 @@ function toUserDto(user) {
     role: user.role,
     accountType: user.partnerApplication ? 'kitchen_partner' : user.accountType || 'customer',
     partnerApplication: user.partnerApplication || null,
-    // Kitchen partner applicants are still CUSTOMER accounts, but follow their application in /app.
+    // Kitchen partner applicants are still CUSTOMER accounts, but follow their application on Kitchen.html.
     dashboardRoute: user.partnerApplication && user.role === 'CUSTOMER'
-      ? '/app'
+      ? '/Kitchen.html'
       : ROLE_DASHBOARD_ROUTES[user.role] || '/app',
     active: user.active,
     createdAt: user.createdAt,
@@ -982,7 +982,12 @@ app.get(['/customer', '/customer/', '/customer.html', '/Customer.html'], (_req, 
   res.sendFile(path.join(__dirname, 'Customer.html'));
 });
 
-// Role-aware workspace (kitchen, fulfilment, operations, auditor, kitchen applicants).
+// Kitchen page (Kitchen.html + kitchen.js + kitchen.css): kitchen managers, kitchen staff and partner applicants.
+app.get(['/kitchen', '/kitchen/', '/kitchen.html', '/Kitchen.html'], (_req, res) => {
+  res.sendFile(path.join(__dirname, 'Kitchen.html'));
+});
+
+// Role-aware workspace (kitchen, fulfilment, operations, auditor).
 app.get(['/app', '/app/'], (_req, res) => {
   res.sendFile(path.join(__dirname, 'app.html'));
 });

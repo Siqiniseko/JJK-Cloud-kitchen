@@ -1,5 +1,6 @@
 'use strict';
 const express = require('express');
+const multer = require('multer');
 const { AppError } = require('../services/ordering');
 
 /**
@@ -24,9 +25,29 @@ function createAppRouter({ service, requireAuth, verifyCsrf }) {
   const authed = [requireAuth];
   const mutate = [verifyCsrf, requireAuth];
 
+  // One food photo per request, kept in memory until it is checked and stored (3 MB max).
+  const photoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 3 * 1024 * 1024, files: 1, fields: 5 } }).single('photo');
+  const receivePhoto = (req, res, next) => photoUpload(req, res, (err) => {
+    if (!err) return next();
+    const tooBig = err.code === 'LIMIT_FILE_SIZE';
+    return res.status(400).json({ error: tooBig ? 'The photo must be 3 MB or smaller.' : 'The photo could not be uploaded. Choose one JPG, PNG or WebP image.', fieldErrors: { photo: tooBig ? 'Too large.' : 'Invalid upload.' } });
+  });
+
   // Public catalogue
   r.get('/catalog/areas', ok(async () => ({ areas: await service.serviceAreas() })));
   r.get('/catalog/menu', ok(async (_u, req) => service.menuForArea(req.query.area)));
+  // Food photos are public, like the menu. Served through the server so the storage bucket stays private.
+  r.get('/catalog/photos/:kitchenId/:itemId', async (req, res) => {
+    try {
+      const photo = await service.getItemPhoto(req.params.kitchenId, req.params.itemId);
+      if (!photo) return res.status(404).json({ error: 'Photo not found.' });
+      res.set({ 'Content-Type': photo.mimeType, 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
+      return res.send(photo.buffer);
+    } catch (err) {
+      console.error('Photo error:', err instanceof Error ? err.message : 'Unknown error');
+      return res.status(500).json({ error: 'Unable to load the photo.' });
+    }
+  });
 
   // Menu management (operations)
   r.get('/menu', authed, ok((u) => service.staffMenu(u)));
@@ -51,6 +72,8 @@ function createAppRouter({ service, requireAuth, verifyCsrf }) {
   r.get('/kitchens/mine', authed, ok(async (u) => ({ kitchens: await service.myKitchens(u) })));
   r.patch('/kitchens/:id', mutate, ok((u, req) => service.updateKitchen(u, req.params.id, req.body)));
   r.put('/kitchens/:id/menu/:itemId', mutate, ok((u, req) => service.setItemAvailability(u, req.params.id, req.params.itemId, req.body)));
+  r.put('/kitchens/:id/menu/:itemId/photo', mutate, receivePhoto, ok((u, req) => service.setItemPhoto(u, req.params.id, req.params.itemId, req.file)));
+  r.delete('/kitchens/:id/menu/:itemId/photo', mutate, ok((u, req) => service.removeItemPhoto(u, req.params.id, req.params.itemId)));
   r.post('/kitchens/:id/staff', mutate, ok((u, req) => service.addStaff(u, req.params.id, req.body)));
   r.delete('/kitchens/:id/staff/:userId', mutate, ok((u, req) => service.removeStaff(u, req.params.id, req.params.userId)));
 

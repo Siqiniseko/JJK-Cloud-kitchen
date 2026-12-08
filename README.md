@@ -20,8 +20,8 @@ The demo password is printed in the console. Set `DEMO_PASSWORD` to choose it, o
 | Role | Demo account | Page |
 |------|--------------|------|
 | Customer | `customer@jjk.demo` | `/Customer.html`: order food, track orders, my details |
-| Kitchen Manager | `kitchen@jjk.demo` | `/app`: order board, kitchen settings, reports |
-| Kitchen Staff | `staff@jjk.demo` | `/app`: order board, kitchen |
+| Kitchen Manager | `kitchen@jjk.demo` | `/Kitchen.html`: order board, menu & food photos, kitchen settings, reports |
+| Kitchen Staff | `staff@jjk.demo` | `/Kitchen.html`: order board, menu (read-only), kitchen |
 | Fulfilment Operator (driver) | `driver@jjk.demo` | `/app`: deliveries and handovers |
 | Central Operations Manager | `ops@jjk.demo` | `/app`: dashboard, orders, partner applications, kitchens, menu, users, reports, feedback, audit log |
 | Viewer / Auditor | `auditor@jjk.demo` | `/app`: read-only dashboard, orders, menu, reports, feedback, audit log |
@@ -35,8 +35,10 @@ and the admin panel at `/admin.html` (partner applications, document review, cus
   The order goes to the least busy kitchen that is active, open, under capacity and has every item available.
 - **Order steps:** Placed → Paid → Accepted → Preparing → Quality checked → Ready for collection / Out for delivery → Completed.
   Orders can also be rejected, cancelled or refunded. The server checks every step and who is allowed to make it.
-- **Kitchen partners:** a partner signs up with 7 documents and follows their application on *My application*.
+- **Kitchen partners:** a partner signs up with 7 documents and follows their application on *My application* (`/Kitchen.html`).
   Operations reviews it (Applied → Under review → Approved → Active). On approval the partner becomes a Kitchen Manager.
+- **Food photos:** kitchen managers add a photo for each dish on *Menu & photos* (JPG, PNG or WebP, up to 3 MB).
+  Customers see the photos on the menu. Photos are kept in a private Supabase Storage bucket and served by the app.
 - **Customers** can edit their name, email, phone and password, and save their usual area, address and collect/delivery choice.
 
 ## Environment variables
@@ -52,7 +54,7 @@ Copy `.env.example` to `.env`.
 
 ## Database (Supabase)
 
-Run the files in `supabase/migrations/` in order (`001` to `006`) in the Supabase SQL editor, or with `supabase db push`.
+Run the files in `supabase/migrations/` in order (`001` to `007`) in the Supabase SQL editor, or with `supabase db push`.
 Every table has row-level security on with no policies, so only the server (using the service-role key) can read or write.
 Money is stored in cents (ZAR).
 
@@ -61,13 +63,14 @@ Money is stored in cents (ZAR).
 ```
 index.html, signup.html, script.js      Sign in and sign up
 Customer.html, customer.js, customer.css  Customer pages
-app.html, app.js, app.css, ui.css       Staff and kitchen partner workspace
+Kitchen.html, kitchen.js, kitchen.css     Kitchen page: order board, menu & photos, partner application
+app.html, app.js, app.css, ui.css       Operations, driver and auditor workspace (app.js is shared by all pages)
 admin.html, admin.js, admin.css         Admin panel
 server.js                               Express server, sign-in, accounts
 src/routes/        API routes (app.js for /api, management.js for /api/management)
 src/services/      Ordering logic and permissions
 src/domain/        Order and role rules
-src/db/            Supabase or in-memory storage, demo data
+src/db/            Supabase or in-memory storage, food photos, demo data
 supabase/migrations/  Database schema
 tests/             Automated tests
 ```

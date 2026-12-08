@@ -1,5 +1,5 @@
 /* JJKhozatech Cloud Kitchen — customer screens: Home, Order food, My orders, My details.
- * Loaded after app.js on Customer.html (and on /app, where kitchen applicants still use these screens).
+ * Loaded after app.js on Customer.html, and on Kitchen.html so kitchen applicants can still order food.
  * Uses the helpers app.js shares on window.JJK. All server data is rendered with textContent. */
 (function () {
   'use strict';
@@ -171,7 +171,9 @@
                   el('button', { text: '+', attrs: { type: 'button', 'aria-label': 'Add one more ' + i.name }, on: { click: function () { changeQty(i, 1); } } }),
                 ])
               : btn('Add', function () { changeQty(i, 1); }, 'is-primary');
-          return el('article', { className: 'ws-item' + (i.available ? '' : ' is-unavailable') + (line ? ' is-in-cart' : '') }, [
+          // Food photos come from the kitchens (Menu & photos on Kitchen.html).
+          return el('article', { className: 'ws-item' + (i.photoUrl ? ' has-photo' : '') + (i.available ? '' : ' is-unavailable') + (line ? ' is-in-cart' : '') }, [
+            i.photoUrl ? el('div', { className: 'ws-item-photo' }, [el('img', { attrs: { src: i.photoUrl, alt: i.name, loading: 'lazy', decoding: 'async' } })]) : null,
             el('h3', { text: i.name }), el('p', { text: i.description || '' }),
             i.allergens ? el('p', { className: 'ws-allergens', text: 'Allergens: ' + i.allergens }) : null,
             el('div', { className: 'ws-item-foot' }, [el('span', { className: 'ws-price', text: money(i.priceCents) }), control]),

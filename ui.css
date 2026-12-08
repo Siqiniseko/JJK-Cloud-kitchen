@@ -17,7 +17,7 @@
 .ui-count { min-width: 22px; padding: 1px 7px; border-radius: 999px; background: #e7b86a; color: #1d3f34; font-size: 11px; text-align: center; }
 .ui-me { margin-top: auto; padding-top: 18px; border-top: 1px solid hsl(160 20% 100% / .12); font-size: 13px; }
 .ui-me-name { font-weight: 700; color: #fff8ec; }
-.ui-me-email { color: #b6c6bd; word-break: break-all; margin-bottom: 8px; }
+.ui-me-email { color: #b6c6bd; overflow-wrap: anywhere; margin-bottom: 8px; }
 .ui-link-button { color: #f0cf94; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 
 .ui-main { padding: clamp(18px, 3vw, 40px); display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 22px; min-width: 0; }

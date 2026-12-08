@@ -102,3 +102,10 @@
 @media (max-width: 380px) {
   .is-customer .ui-nav button { font-size: 12px; padding: 8px 2px; }
 }
+
+/* Food photos added by the kitchens */
+.ws-item.has-photo { padding-top: 0; overflow: hidden; }
+.ws-item-photo { margin: 0 -14px 4px; aspect-ratio: 4 / 3; background: hsl(40 35% 92%); overflow: hidden; }
+.ws-item-photo img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform .3s; }
+.ws-item.has-photo:hover .ws-item-photo img { transform: scale(1.03); }
+.ws-item.is-unavailable .ws-item-photo img { filter: grayscale(.8); }

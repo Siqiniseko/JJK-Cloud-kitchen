@@ -6,6 +6,7 @@
  */
 const crypto = require('crypto');
 const store = require('../db/store');
+const photos = require('../db/photos');
 const rules = require('../domain/orders');
 
 class AppError extends Error {
@@ -23,6 +24,18 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FULFILMENT_VISIBLE = ['ACCEPTED', 'PREPARING', 'QUALITY_CHECKED', 'READY_FOR_COLLECTION', 'OUT_FOR_DELIVERY', 'COMPLETED'];
 
 const isOps = (u) => OPS_ROLES.includes(u.role);
+const MAX_PHOTO_BYTES = 3 * 1024 * 1024;
+const photoUrl = (kitchenId, itemId, updatedAt) =>
+  `/api/catalog/photos/${kitchenId}/${itemId}?v=${encodeURIComponent(String(updatedAt || ''))}`;
+
+// The file's first bytes decide its type, not the name or what the browser claims.
+function imageTypeOf(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 12) return null;
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return { mime: 'image/jpeg', ext: 'jpg' };
+  if (buffer.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return { mime: 'image/png', ext: 'png' };
+  if (buffer.slice(0, 4).toString('ascii') === 'RIFF' && buffer.slice(8, 12).toString('ascii') === 'WEBP') return { mime: 'image/webp', ext: 'webp' };
+  return null;
+}
 const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const requireRoles = (user, roles) => {
   if (!roles.includes(user.role)) throw new AppError(403, 'Your role cannot do this.');
@@ -97,12 +110,22 @@ function createOrderingService({ repo }) {
     ]);
     const evaluated = await evaluateKitchens(kitchens, { serviceArea });
     const open = evaluated.filter((e) => e.eligible);
+    const photoRows = kitchens.length
+      ? (await store.list('kitchen_menu_items', { in: { kitchen_id: kitchens.map((k) => k.id) } })).filter((r) => r.photo_path)
+      : [];
+    const openIds = open.map((e) => e.kitchen.id);
+    const photoFor = (itemId) => {
+      const rows = photoRows.filter((r) => r.menu_item_id === itemId);
+      const row = rows.find((r) => openIds.includes(r.kitchen_id)) || rows[0];
+      return row ? photoUrl(row.kitchen_id, itemId, row.photo_updated_at) : null;
+    };
     const shaped = categories.map((c) => ({
       id: c.id,
       name: c.name,
       items: items.filter((i) => i.category_id === c.id).map((i) => ({
         id: i.id, name: i.name, description: i.description, priceCents: i.price_cents, allergens: i.allergens,
         available: open.some((e) => !e.unavailable.includes(i.id)),
+        photoUrl: photoFor(i.id),
       })),
     })).filter((c) => c.items.length);
     return {
@@ -595,16 +618,19 @@ function createOrderingService({ repo }) {
       kitchens = ids.length ? await store.list('kitchens', { in: { id: ids } }) : [];
     } else throw new AppError(403, 'Your role cannot do this.');
     return Promise.all(kitchens.map(async (k) => {
-      const [unavailable, members, activeOrders] = await Promise.all([
+      const [unavailable, members, activeOrders, itemRows] = await Promise.all([
         unavailableItemIds(k.id), store.list('kitchen_members', { match: { kitchen_id: k.id } }), activeOrderCount(k.id),
+        store.list('kitchen_menu_items', { match: { kitchen_id: k.id } }),
       ]);
+      const itemPhotos = {};
+      itemRows.filter((r) => r.photo_path).forEach((r) => { itemPhotos[r.menu_item_id] = photoUrl(k.id, r.menu_item_id, r.photo_updated_at); });
       const staff = await Promise.all(members.map(async (m) => {
         const u = await repo.findUserById(m.user_id);
         return u ? { id: u.id, fullName: u.fullName, email: u.email } : null;
       }));
       return {
         id: k.id, name: k.name, serviceArea: k.service_area, operatingHours: k.operating_hours, capacity: k.capacity,
-        status: k.status, activeOrders, unavailableItemIds: unavailable, staff: staff.filter(Boolean),
+        status: k.status, activeOrders, unavailableItemIds: unavailable, staff: staff.filter(Boolean), itemPhotos,
         canManage: isOps(user) || user.role === 'KITCHEN_MANAGER',
       };
     }));
@@ -648,6 +674,54 @@ function createOrderingService({ repo }) {
     await store.upsert('kitchen_menu_items', { kitchen_id: kitchenId, menu_item_id: itemId, is_available: available }, 'kitchen_id,menu_item_id');
     await audit(user, 'KITCHEN_MENU_AVAILABILITY', kitchenId, `${itemId} available=${available}`);
     return { kitchenId, itemId, available };
+  }
+
+  // ---------------------------------------------------------------- Food photos (per kitchen, per dish)
+  async function setItemPhoto(user, kitchenId, itemId, file) {
+    await assertManagesKitchen(user, kitchenId);
+    requireUuid(itemId, 'Menu item');
+    const item = await store.get('menu_items', { id: itemId });
+    if (!item) throw new AppError(404, 'Menu item not found.');
+    if (!file || !file.buffer || !file.buffer.length) throw new AppError(400, 'Choose a photo to upload.', { photo: 'Required.' });
+    if (file.buffer.length > MAX_PHOTO_BYTES) throw new AppError(400, 'The photo must be 3 MB or smaller.', { photo: 'Too large.' });
+    const type = imageTypeOf(file.buffer);
+    if (!type) throw new AppError(400, 'The photo must be a JPG, PNG or WebP image.', { photo: 'Wrong type.' });
+
+    const existing = await store.get('kitchen_menu_items', { kitchen_id: kitchenId, menu_item_id: itemId });
+    const path = `${kitchenId}/${itemId}-${crypto.randomUUID()}.${type.ext}`;
+    await photos.savePhoto(path, file.buffer, type.mime);
+    const now = new Date().toISOString();
+    try {
+      await store.upsert('kitchen_menu_items', {
+        kitchen_id: kitchenId, menu_item_id: itemId, photo_path: path, photo_updated_at: now,
+        is_available: existing ? existing.is_available !== false : true,
+      }, 'kitchen_id,menu_item_id');
+    } catch (err) {
+      await photos.deletePhoto(path);
+      if (/photo_path/.test(String(err && err.message))) throw new AppError(503, 'Food photos are not set up in the database yet (migration 007).');
+      throw err;
+    }
+    if (existing && existing.photo_path) await photos.deletePhoto(existing.photo_path);
+    await audit(user, 'KITCHEN_MENU_PHOTO_UPLOADED', kitchenId, `${item.name} (${itemId})`);
+    return { kitchenId, itemId, photoUrl: photoUrl(kitchenId, itemId, now) };
+  }
+
+  async function removeItemPhoto(user, kitchenId, itemId) {
+    await assertManagesKitchen(user, kitchenId);
+    requireUuid(itemId, 'Menu item');
+    const existing = await store.get('kitchen_menu_items', { kitchen_id: kitchenId, menu_item_id: itemId });
+    if (!existing || !existing.photo_path) return { kitchenId, itemId, photoUrl: null };
+    await store.update('kitchen_menu_items', { kitchen_id: kitchenId, menu_item_id: itemId }, { photo_path: null, photo_updated_at: null });
+    await photos.deletePhoto(existing.photo_path);
+    await audit(user, 'KITCHEN_MENU_PHOTO_REMOVED', kitchenId, itemId);
+    return { kitchenId, itemId, photoUrl: null };
+  }
+
+  /** Public: the photo a kitchen gave a dish. Returns { buffer, mimeType } or null. */
+  async function getItemPhoto(kitchenId, itemId) {
+    if (!UUID.test(String(kitchenId || '')) || !UUID.test(String(itemId || ''))) return null;
+    const row = await store.get('kitchen_menu_items', { kitchen_id: kitchenId, menu_item_id: itemId });
+    return row && row.photo_path ? photos.readPhoto(row.photo_path) : null;
   }
 
   async function addStaff(user, kitchenId, body) {
@@ -749,6 +823,7 @@ function createOrderingService({ repo }) {
     eligibleKitchensForOrder, reassign, addFeedback, listFeedback,
     myKitchens, updateKitchen, setItemAvailability, addStaff, removeStaff,
     getProfile, updateProfile, dashboard, reports, listOperators,
+    setItemPhoto, removeItemPhoto, getItemPhoto,
   };
 }
 

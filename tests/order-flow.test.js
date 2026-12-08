@@ -194,3 +194,32 @@ test('operations manage the menu; unpublished items are hidden from customers', 
   assert.equal((await names()).includes('Vetkoek'), true);
   assert.equal((await call('/api/menu/items', { method: 'POST', as: 'ops', body: { name: 'Bad', categoryId: cat.id, priceCents: -5 } })).status, 400);
 });
+
+test('kitchen manager adds a food photo that customers see on the menu', async () => {
+  const { burger } = await menuIds();
+  const kitchenId = (await call('/api/kitchens/mine', { as: 'manager' })).data.kitchens[0].id;
+  const url = `/api/kitchens/${kitchenId}/menu/${burger.id}/photo`;
+  // A tiny but real PNG (1×1 pixel).
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+  const send = (as, bytes, type, name) => {
+    const form = new FormData();
+    form.append('photo', new Blob([bytes], { type }), name);
+    return fetch(base + url, { method: 'PUT', headers: { 'X-Requested-With': 'fetch', Authorization: `Bearer ${tokens[as]}` }, body: form })
+      .then(async (res) => ({ status: res.status, data: await res.json() }));
+  };
+
+  assert.equal((await send('staff', png, 'image/png', 'a.png')).status, 403, 'staff cannot change photos');
+  assert.equal((await send('manager', Buffer.from('not an image'), 'image/png', 'a.png')).status, 400, 'content is checked, not the file name');
+  const saved = await send('manager', png, 'image/png', 'burger.png');
+  assert.equal(saved.status, 200, JSON.stringify(saved.data));
+
+  const item = (await menuIds()).burger;
+  assert.equal(item.photoUrl, saved.data.photoUrl);
+  const img = await fetch(base + item.photoUrl);
+  assert.equal(img.status, 200);
+  assert.equal(img.headers.get('content-type'), 'image/png');
+
+  assert.equal((await call(url, { method: 'DELETE', as: 'manager' })).status, 200);
+  assert.equal((await menuIds()).burger.photoUrl, null);
+  assert.equal((await fetch(base + item.photoUrl)).status, 404);
+});

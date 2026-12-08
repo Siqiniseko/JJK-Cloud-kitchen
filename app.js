@@ -104,8 +104,10 @@
   function api(path, opts) {
     opts = opts || {};
     var headers = { Accept: 'application/json', 'X-Requested-With': 'fetch' };
+    // opts.form (FormData) is sent as-is so the browser sets the multipart boundary; opts.body is sent as JSON.
     if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
-    return fetch(path, { method: opts.method || 'GET', credentials: 'same-origin', headers: headers, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined })
+    var payload = opts.form || (opts.body !== undefined ? JSON.stringify(opts.body) : undefined);
+    return fetch(path, { method: opts.method || 'GET', credentials: 'same-origin', headers: headers, body: payload })
       .then(function (res) {
         return res.json().catch(function () { return {}; }).then(function (data) {
           if (res.status === 401) {
@@ -421,7 +423,7 @@
   function viewKitchens(main) {
     var wrap = el('div', { className: 'ws-stack' }, [el('p', { className: 'ws-empty', text: 'Loading your kitchen…' })]);
     var title = isOps() || state.me.role === 'VIEWER_AUDITOR' ? 'Kitchens' : 'My kitchen';
-    main.replaceChildren(header('KITCHENS', title, 'Operating hours, capacity, menu readiness and staff.'), wrap);
+    main.replaceChildren(header(VIEWS.dishes ? 'KITCHEN' : 'KITCHENS', title, VIEWS.dishes ? 'Operating hours, capacity and staff.' : 'Operating hours, capacity, menu readiness and staff.'), wrap);
     return reloadWith(main, function () {
       return Promise.all([api('/api/kitchens/mine'), api('/api/menu')]).then(function (r) {
         var kitchens = r[0].kitchens;
@@ -476,7 +478,9 @@
           }) : null,
         ].filter(Boolean)),
       ]),
-      el('div', { className: 'ws-panel' }, [el('strong', { text: 'Menu readiness' }), el('p', { className: 'ui-muted', text: 'Untick items this kitchen cannot make right now. Orders needing them go to another kitchen.' }), availability]),
+      VIEWS.dishes
+        ? el('div', { className: 'ws-panel ws-dishes-link' }, [el('strong', { text: 'Menu & photos' }), el('p', { className: 'ui-muted', text: 'Turn dishes on or off and add food photos on the Menu & photos page.' }), btn('Open Menu & photos', function () { show('dishes'); })])
+        : el('div', { className: 'ws-panel' }, [el('strong', { text: 'Menu readiness' }), el('p', { className: 'ui-muted', text: 'Untick items this kitchen cannot make right now. Orders needing them go to another kitchen.' }), availability]),
     ]);
   }
 
@@ -818,67 +822,12 @@
   }
 
   // ------------------------------------------------------------------ kitchen partner applicant
-  // Partner applicants keep a CUSTOMER account until approved. They land on their application, not the food menu.
+  // Partner applicants keep a CUSTOMER account until approved. Their page is Kitchen.html (kitchen.js).
   function isApplicant() { return Boolean(state.me && state.me.role === 'CUSTOMER' && state.me.partnerApplication); }
-
-  var DOC_REVIEW = { PENDING: 'Waiting for review', ACCEPTED: 'Accepted', DECLINED: 'Declined' };
-  var APPLICATION_STEPS = [['APPLIED', 'Applied'], ['UNDER_REVIEW', 'Under review'], ['APPROVED', 'Approved'], ['ACTIVE', 'Live']];
-  var APPLICATION_TEXT = {
-    APPLIED: 'We have your application and documents. Our team will start reviewing them soon.',
-    UNDER_REVIEW: 'Our team is checking your documents. This page updates by itself.',
-    APPROVED: 'Approved! Sign in again to open your kitchen workspace.',
-    ACTIVE: 'Your kitchen is live. Sign in again to open your kitchen workspace.',
-    SUSPENDED: 'Your kitchen is suspended. Please contact the JJKhozatech team.',
-    CLOSED: 'This application has been closed. Please contact the JJKhozatech team if you have questions.',
-    DECLINED: 'Your application was not approved because one or more documents were declined. See the reasons below.',
-  };
-
-  function viewApplication(main) {
-    var body = el('div', { className: 'ws-stack' }, [el('p', { className: 'ws-empty', text: 'Loading your application…' })]);
-    main.replaceChildren(header('KITCHEN PARTNER', 'My application', 'Follow your kitchen partner application from review to going live.'), body);
-    return reloadWith(main, function (quiet) {
-      return api('/api/me/application').then(function (d) {
-        var a = d.application;
-        state.me.partnerApplication.status = a.status;
-        var rank = APPLICATION_STEPS.map(function (st) { return st[0]; }).indexOf(a.status);
-        var ended = rank < 0;
-        var steps = el('div', { className: 'ws-app-steps', attrs: { 'aria-label': 'Application progress' } }, APPLICATION_STEPS.map(function (st, i) {
-          return el('div', { className: 'ws-app-step' + (!ended && i <= rank ? ' is-done' : '') + (!ended && i === rank ? ' is-current' : '') }, [
-            el('span', { className: 'ws-app-dot', text: String(i + 1) }), el('span', { text: st[1] }),
-          ]);
-        }));
-        var docs = el('ul', { className: 'ws-app-docs' }, a.documents.map(function (doc) {
-          return el('li', { className: 'is-' + String(doc.reviewStatus).toLowerCase() }, [
-            el('div', {}, [el('strong', { text: DOC_LABELS[doc.documentType] || humanize(doc.documentType) }), el('span', { className: 'ui-muted', text: doc.fileName })]),
-            el('span', { className: 'ui-pill', text: DOC_REVIEW[doc.reviewStatus] || humanize(doc.reviewStatus), attrs: { 'data-s': doc.reviewStatus === 'ACCEPTED' ? 'ACTIVE' : doc.reviewStatus === 'DECLINED' ? 'SUSPENDED' : 'APPLIED' } }),
-            doc.reviewNote ? el('p', { className: 'ws-app-note', text: 'Reason: ' + doc.reviewNote }) : null,
-          ]);
-        }));
-        body.replaceChildren(
-          el('div', { className: 'ui-card' }, [
-            el('div', { className: 'ui-actions' }, [el('h2', { text: a.businessName }), pill(a.status)]),
-            el('p', { className: 'ui-muted', text: (a.serviceArea ? a.serviceArea + ' · ' : '') + 'Applied ' + when(a.appliedAt) }),
-            ended ? null : steps,
-            el('p', { className: 'ws-app-message', text: APPLICATION_TEXT[a.status] || 'Your application is being processed.' }),
-            a.reviewNotes ? el('p', { className: 'ui-note', text: 'Note from our team: ' + a.reviewNotes }) : null,
-            a.status === 'APPROVED' || a.status === 'ACTIVE' ? btn('Sign in again', function () {
-              return fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin', headers: { 'X-Requested-With': 'fetch' } }).finally(function () { location.href = '/'; });
-            }, 'is-primary') : null,
-          ].filter(Boolean)),
-          el('div', { className: 'ui-card' }, [
-            el('h2', { text: 'Your documents' }),
-            el('p', { className: 'ui-muted', text: 'Each document is checked by our team. Declined documents show the reason.' }),
-            a.documents.length ? docs : el('p', { className: 'ui-muted', text: 'No documents on file.' }),
-          ]),
-          a.status === 'APPLIED' || a.status === 'UNDER_REVIEW' ? el('p', { className: 'ws-fine', text: 'While you wait, you can still order food as a customer from the menu.' }) : ''
-        );
-      }).catch(quiet ? function () {} : function (e) { body.replaceChildren(el('p', { className: 'ws-empty', text: e.message })); });
-    });
-  }
 
   // ------------------------------------------------------------------ shell
   var VIEWS = {
-    // home, order, myorders and profile are added by customer.js
+    // home, order, myorders and profile are added by customer.js; application and dishes by kitchen.js
     board: { label: 'Order board', render: viewKitchenBoard, poll: true },
     kitchen: { label: 'Kitchen', render: viewKitchens },
     deliveries: { label: 'Deliveries', render: viewDeliveries, poll: true },
@@ -890,12 +839,11 @@
     partners: { label: 'Partner applications', render: viewPartners },
     users: { label: 'Users & roles', render: viewUsers },
     audit: { label: 'Audit log', render: viewAudit },
-    application: { label: 'My application', render: viewApplication, poll: true },
   };
   var ROLE_VIEWS = {
     CUSTOMER: ['home', 'order', 'myorders', 'profile'],
-    KITCHEN_MANAGER: ['board', 'kitchen', 'reports'],
-    KITCHEN_STAFF: ['board', 'kitchen'],
+    KITCHEN_MANAGER: ['board', 'dishes', 'kitchen', 'reports'],
+    KITCHEN_STAFF: ['board', 'dishes', 'kitchen'],
     FULFILMENT_OPERATOR: ['deliveries'],
     CENTRAL_OPERATIONS_MANAGER: ['dashboard', 'orders', 'partners', 'kitchen', 'menu', 'users', 'reports', 'feedback', 'audit'],
     VIEWER_AUDITOR: ['dashboard', 'orders', 'menu', 'reports', 'feedback', 'audit'],
@@ -906,6 +854,8 @@
     main._reload = load;
     return load();
   }
+
+  var KITCHEN_ROLES_PAGE = ['KITCHEN_MANAGER', 'KITCHEN_STAFF'];
 
   function viewsFor(me) {
     if (me.role === 'CUSTOMER' && me.partnerApplication) return ['application'].concat(ROLE_VIEWS.CUSTOMER);
@@ -936,11 +886,14 @@
       .then(function (d) {
         if (!d || !d.user) return gate('Please sign in to continue.');
         state.me = d.user;
-        // Customers use Customer.html; staff and kitchen applicants (still CUSTOMER accounts) use /app.
-        var onCustomerPage = document.body.getAttribute('data-page') === 'customer';
-        var plainCustomer = d.user.role === 'CUSTOMER' && !d.user.partnerApplication;
-        if (onCustomerPage !== plainCustomer) {
-          var route = plainCustomer ? '/Customer.html' : (d.user.dashboardRoute && !/customer/i.test(d.user.dashboardRoute) ? d.user.dashboardRoute : '/app');
+        // Customers use Customer.html; kitchen managers, kitchen staff and partner applicants (still CUSTOMER
+        // accounts) use Kitchen.html; operations, fulfilment and auditors use /app.
+        var thisPage = document.body.getAttribute('data-page') || 'app';
+        var myPage = KITCHEN_ROLES_PAGE.indexOf(d.user.role) >= 0 ? 'kitchen'
+          : d.user.role !== 'CUSTOMER' ? 'app' : d.user.partnerApplication ? 'kitchen' : 'customer';
+        if (thisPage !== myPage) {
+          var route = myPage === 'customer' ? '/Customer.html' : myPage === 'kitchen' ? '/Kitchen.html'
+            : (d.user.dashboardRoute && !/customer|kitchen.html/i.test(d.user.dashboardRoute) ? d.user.dashboardRoute : '/app');
           gate('Opening your page…');
           $('[data-gate-link]').hidden = true;
           location.replace(route + location.hash);
@@ -949,7 +902,7 @@
         var myViews = viewsFor(d.user);
         if (!myViews) return gate('Your account has no workspace yet.');
         if (myViews.some(function (v) { return !VIEWS[v]; })) return gate('This page could not load completely. Please refresh.');
-        $('[data-role-caption]').textContent = isApplicant() ? 'PARTNER' : ROLE_LABEL[d.user.role];
+        $('[data-role-caption]').textContent = isApplicant() ? 'KITCHEN' : ROLE_LABEL[d.user.role];
         $('[data-me-name]').textContent = d.user.fullName;
         $('[data-me-email]').textContent = d.user.email + ' · ' + (isApplicant() ? 'Kitchen partner applicant' : humanize(d.user.role));
         var nav = $('[data-nav]');
@@ -976,13 +929,14 @@
     });
   }
 
-  // Shared with customer.js (loaded after this file on Customer.html and /app).
+  // Shared with customer.js (Customer.html, Kitchen.html) and kitchen.js (Kitchen.html).
   var hooks = { onStart: [], onPoll: [] };
   window.JJK = {
     $: $, $all: $all, el: el, money: money, humanize: humanize, when: when, ago: ago, pill: pill, btn: btn,
     field: field, input: input, textarea: textarea, select: select, header: header, toast: toast, api: api, fail: fail,
     state: state, VIEWS: VIEWS, show: show, openOrder: openOrder, renderOrder: renderOrder, orderCard: orderCard,
     progressBar: progressBar, isCustomer: isCustomer, isActiveOrder: isActiveOrder, FINISHED: FINISHED, hooks: hooks,
+    reloadWith: reloadWith, isApplicant: isApplicant, DOC_LABELS: DOC_LABELS,
   };
 
   document.addEventListener('DOMContentLoaded', boot);
