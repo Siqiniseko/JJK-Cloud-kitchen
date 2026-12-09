@@ -123,6 +123,10 @@ document.addEventListener('DOMContentLoaded', function () {
                             ? application.kitchens[0]
                             : null;
 
+                        const kitchenButton = application.status === 'ACTIVE'
+                            ? `<button type="button" class="row-btn row-btn-danger" data-kitchen-action="SUSPENDED" data-app="${escapeHTML(application.id)}">Suspend</button>`
+                            : `<button type="button" class="row-btn row-btn-success" data-kitchen-action="ACTIVE" data-app="${escapeHTML(application.id)}">${application.status === 'SUSPENDED' ? 'Reactivate' : 'Go live'}</button>`;
+
                         return `
                             <tr>
                                 <td>${escapeHTML(application.business_name)}</td>
@@ -131,12 +135,13 @@ document.addEventListener('DOMContentLoaded', function () {
                                 <td>${escapeHTML(application.contact_email || owner?.email || 'N/A')}</td>
                                 <td>${escapeHTML(application.contact_phone || 'N/A')}</td>
                                 <td><span class="doc-status doc-status-${escapeHTML(application.status.toLowerCase())}">${escapeHTML(application.status)}</span></td>
+                                <td><div class="row-actions">${kitchenButton}</div></td>
                             </tr>
                         `;
                     }).join('')
                     : `
                         <tr>
-                            <td colspan="6" class="empty-state">
+                            <td colspan="7" class="empty-state">
                                 No registered kitchens yet. Approved applications will appear here.
                             </td>
                         </tr>
@@ -323,6 +328,33 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
+    const kitchensTable = document.getElementById('kitchensTable');
+
+if (kitchensTable) {
+    kitchensTable.addEventListener('click', async function (event) {
+        const button = event.target.closest('[data-kitchen-action]');
+        if (!button || button.disabled) return;
+
+        const status = button.dataset.kitchenAction;
+        const question = status === 'ACTIVE'
+            ? 'Make this kitchen live? Customers will be able to see it and order from it.'
+            : 'Suspend this kitchen? Customers will no longer see it.';
+        if (!window.confirm(question)) return;
+
+        button.disabled = true;
+        try {
+            await sendJSON(
+                '/api/management/partners/' + encodeURIComponent(button.dataset.app) + '/status',
+                'PATCH',
+                { status: status }
+            );
+            loadApplications();
+        } catch (error) {
+            window.alert(error.message);
+            button.disabled = false;
+        }
+    });
+}
 
         // Sign out: the server revokes the session and clears the cookie, then we return to the sign-in page.
     const signOutBtn = document.getElementById('signOutBtn');
