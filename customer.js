@@ -132,6 +132,7 @@
     );
     var menuData = null;
     var cartError = '';
+    var selectedKitchen = null;
 
     function itemsById() {
       var m = new Map();
@@ -139,22 +140,55 @@
       return m;
     }
 
+    function kitchenCards() {
+  var open = menuData.kitchens.filter(function (k) { return k.acceptingOrders; });
+  return el('div', { className: 'ws-kitchen-picker' }, [
+    el('p', { className: 'ws-kitchens', text: open.length
+      ? 'Tap a kitchen to see its menu. ' + open.length + ' open in ' + menuData.serviceArea + ' right now.'
+      : 'No kitchens in ' + menuData.serviceArea + ' are taking orders right now. You can still look at their menus.' }),
+    el('div', { className: 'ws-kitchen-cards' }, menuData.kitchens.map(function (k) {
+      return el('button', { className: 'ws-kitchen-card ' + (k.acceptingOrders ? 'is-open' : 'is-closed'),
+        attrs: { type: 'button', 'aria-label': 'Open the menu for ' + k.name }, on: { click: function () { openKitchen(k); } } }, [
+        k.bannerUrl
+          ? el('img', { className: 'ws-kitchen-banner', attrs: { src: k.bannerUrl, alt: '', loading: 'lazy' } })
+          : el('span', { className: 'ws-kitchen-banner is-empty', text: k.name }),
+        el('strong', { text: k.name }),
+        el('span', { text: (k.acceptingOrders ? 'Open' : 'Not taking orders') + (k.operatingHours ? ' · Hours ' + k.operatingHours : k.acceptingOrders ? ' · All day' : '') }),
+      ]);
+    })),
+  ]);
+}
+
+function openKitchen(k) {
+  if (cart.items.size && selectedKitchen && selectedKitchen.id !== k.id &&
+      !window.confirm('Opening another kitchen empties your cart. Continue?')) return;
+  if (!selectedKitchen || selectedKitchen.id !== k.id) { cart.items.clear(); saveCart(); }
+  selectedKitchen = k;
+  search.value = '';
+  loadMenu();
+}
+
+function backToKitchens() {
+  if (cart.items.size && !window.confirm('Going back to the kitchen list empties your cart. Continue?')) return;
+  cart.items.clear();
+  saveCart();
+  selectedKitchen = null;
+  search.value = '';
+  loadMenu();
+}
+
     function renderMenu() {
       if (!menuData) {
         menuWrap.replaceChildren(el('p', { className: 'ws-empty', text: areaSel.options.length > 1 ? 'Choose a service area to see the menu.' : 'No kitchens are taking orders yet. Please check back soon.' }));
         return;
       }
-      var term = search.value.trim().toLowerCase();
-      var open = menuData.kitchens.filter(function (k) { return k.acceptingOrders; });
-      var kids = [el('p', { className: 'ws-kitchens', text: open.length
-        ? open.length + ' kitchen' + (open.length > 1 ? 's' : '') + ' cooking in ' + menuData.serviceArea + ' right now.'
-        : 'No kitchens in ' + menuData.serviceArea + ' are taking orders right now. You can still look at the menu.' }),
-        el('ul', { className: 'ws-kitchen-list', attrs: { 'aria-label': 'Kitchens in this area' } }, menuData.kitchens.map(function (k) {
-          return el('li', { className: k.acceptingOrders ? 'is-open' : 'is-closed' }, [
-            el('strong', { text: k.name }),
-            el('span', { text: (k.acceptingOrders ? 'Open' : 'Not taking orders') + (k.operatingHours ? ' · Hours ' + k.operatingHours : k.acceptingOrders ? ' · All day' : '') }),
-          ]);
-        }))];
+      if (!selectedKitchen) { menuWrap.replaceChildren(kitchenCards()); return; }
+var term = search.value.trim().toLowerCase();
+var kids = [el('div', { className: 'ws-kitchen-head' }, [
+  btn('← All kitchens', backToKitchens),
+  el('strong', { text: selectedKitchen.name }),
+  el('span', { className: 'ui-muted', text: selectedKitchen.acceptingOrders ? 'Open now' : 'Not taking orders right now. You can still look at the menu.' }),
+])];
       var shown = 0;
       menuData.categories.forEach(function (c) {
         var items = c.items.filter(function (i) { return !term || (i.name + ' ' + (i.description || '') + ' ' + c.name).toLowerCase().indexOf(term) >= 0; });
@@ -289,7 +323,7 @@
       if (!cart.area) { menuData = null; renderMenu(); renderCart(); return; }
       var area = cart.area;
       menuWrap.replaceChildren(el('p', { className: 'ws-empty', text: 'Loading the menu…' }));
-      api('/api/catalog/menu?area=' + encodeURIComponent(area)).then(function (d) {
+      api('/api/catalog/menu?area=' + encodeURIComponent(area) + (selectedKitchen ? '&kitchen=' + encodeURIComponent(selectedKitchen.id) : '')).then(function (d) {
         if (cart.area !== area) return;
         menuData = d;
         // Refresh cart lines with today's menu: drop items that are gone or unavailable, update prices.
@@ -323,6 +357,7 @@
       cart.area = areaSel.value;
       cart.items.clear();
       saveCart();
+      selectedKitchen = null;
       loadMenu();
     });
     search.addEventListener('input', renderMenu);

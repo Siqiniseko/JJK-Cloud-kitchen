@@ -27,6 +27,8 @@ const isOps = (u) => OPS_ROLES.includes(u.role);
 const MAX_PHOTO_BYTES = 3 * 1024 * 1024;
 const photoUrl = (kitchenId, itemId, updatedAt) =>
   `/api/catalog/photos/${kitchenId}/${itemId}?v=${encodeURIComponent(String(updatedAt || ''))}`;
+const bannerUrl = (kitchenId, updatedAt) =>
+  `/api/catalog/banners/${kitchenId}?v=${encodeURIComponent(String(updatedAt || ''))}`;
 
 // The file's first bytes decide its type, not the name or what the browser claims.
 function imageTypeOf(buffer) {
@@ -100,11 +102,11 @@ function createOrderingService({ repo }) {
     return Array.from(seen.values()).sort((a, b) => a.localeCompare(b));
   }
 
-  async function menuForArea(area) {
+  async function menuForArea(area, kitchenId) {
     const serviceArea = str(area, 120);
     if (serviceArea.length < 2) throw new AppError(400, 'Choose a service area.');
     const [kitchens, categories, items] = await Promise.all([
-      kitchensInArea(serviceArea),
+      kitchensInArea(serviceArea).then((list) => (kitchenId ? list.filter((k) => k.id === String(kitchenId)) : list)),
       store.list('menu_categories', { match: { is_active: true }, orderBy: 'sort_order', ascending: true }),
       store.list('menu_items', { match: { is_published: true, is_available: true }, orderBy: 'name', ascending: true }),
     ]);
@@ -131,7 +133,10 @@ function createOrderingService({ repo }) {
     return {
       serviceArea,
       deliveryFeeCents: rules.DELIVERY_FEE_CENTS,
-      kitchens: evaluated.map((e) => ({ id: e.kitchen.id, name: e.kitchen.name, operatingHours: e.kitchen.operating_hours, acceptingOrders: e.eligible })),
+      kitchens: evaluated.map((e) => ({
+        id: e.kitchen.id, name: e.kitchen.name, operatingHours: e.kitchen.operating_hours, acceptingOrders: e.eligible,
+        bannerUrl: e.kitchen.banner_path ? bannerUrl(e.kitchen.id, e.kitchen.banner_updated_at) : null,
+  })),
       categories: shaped,
     };
   }
@@ -630,7 +635,7 @@ function createOrderingService({ repo }) {
       }));
       return {
         id: k.id, name: k.name, serviceArea: k.service_area, operatingHours: k.operating_hours, capacity: k.capacity,
-        status: k.status, activeOrders, unavailableItemIds: unavailable, staff: staff.filter(Boolean), itemPhotos,
+        status: k.status, activeOrders, unavailableItemIds: unavailable, staff: staff.filter(Boolean), itemPhotos, bannerUrl: k.banner_path ? bannerUrl(k.id, k.banner_updated_at) : null,
         canManage: isOps(user) || user.role === 'KITCHEN_MANAGER',
       };
     }));
@@ -716,6 +721,49 @@ function createOrderingService({ repo }) {
     await audit(user, 'KITCHEN_MENU_PHOTO_REMOVED', kitchenId, itemId);
     return { kitchenId, itemId, photoUrl: null };
   }
+
+  // ---------------------------------------------------------------- Kitchen banner (one per kitchen)
+async function setKitchenBanner(user, kitchenId, file) {
+  await assertManagesKitchen(user, kitchenId);
+  if (!file || !file.buffer || !file.buffer.length) throw new AppError(400, 'Choose a banner to upload.', { photo: 'Required.' });
+  if (file.buffer.length > MAX_PHOTO_BYTES) throw new AppError(400, 'The banner must be 3 MB or smaller.', { photo: 'Too large.' });
+  const type = imageTypeOf(file.buffer);
+  if (!type) throw new AppError(400, 'The banner must be a JPG, PNG or WebP image.', { photo: 'Wrong type.' });
+
+  const existing = await store.get('kitchens', { id: kitchenId });
+  if (!existing) throw new AppError(404, 'Kitchen not found.');
+  const path = `banners/${kitchenId}-${crypto.randomUUID()}.${type.ext}`;
+  await photos.savePhoto(path, file.buffer, type.mime);
+  const now = new Date().toISOString();
+  try {
+    await store.update('kitchens', { id: kitchenId }, { banner_path: path, banner_updated_at: now });
+  } catch (err) {
+    await photos.deletePhoto(path);
+    if (/banner_path/.test(String(err && err.message))) throw new AppError(503, 'Kitchen banners are not set up in the database yet (migration 008).');
+    throw err;
+  }
+  if (existing.banner_path) await photos.deletePhoto(existing.banner_path);
+  await audit(user, 'KITCHEN_BANNER_UPLOADED', kitchenId, existing.name);
+  return { kitchenId, bannerUrl: bannerUrl(kitchenId, now) };
+}
+
+async function removeKitchenBanner(user, kitchenId) {
+  await assertManagesKitchen(user, kitchenId);
+  const existing = await store.get('kitchens', { id: kitchenId });
+  if (!existing || !existing.banner_path) return { kitchenId, bannerUrl: null };
+  await store.update('kitchens', { id: kitchenId }, { banner_path: null, banner_updated_at: null });
+  await photos.deletePhoto(existing.banner_path);
+  await audit(user, 'KITCHEN_BANNER_REMOVED', kitchenId, existing.name);
+  return { kitchenId, bannerUrl: null };
+}
+
+/** Public: a live kitchen's banner. Returns { buffer, mimeType } or null. */
+async function getKitchenBanner(kitchenId) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(kitchenId))) return null;
+  const k = await store.get('kitchens', { id: kitchenId });
+  if (!k || k.status !== 'ACTIVE' || !k.banner_path) return null;
+  return photos.readPhoto(k.banner_path);
+}
 
   /** Public: the photo a kitchen gave a dish. Returns { buffer, mimeType } or null. */
   async function getItemPhoto(kitchenId, itemId) {
@@ -823,7 +871,7 @@ function createOrderingService({ repo }) {
     eligibleKitchensForOrder, reassign, addFeedback, listFeedback,
     myKitchens, updateKitchen, setItemAvailability, addStaff, removeStaff,
     getProfile, updateProfile, dashboard, reports, listOperators,
-    setItemPhoto, removeItemPhoto, getItemPhoto,
+    setItemPhoto, removeItemPhoto, getItemPhoto, setKitchenBanner, removeKitchenBanner, getKitchenBanner,
   };
 }
 

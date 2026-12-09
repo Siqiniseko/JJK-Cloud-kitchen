@@ -35,7 +35,7 @@ function createAppRouter({ service, requireAuth, verifyCsrf }) {
 
   // Public catalogue
   r.get('/catalog/areas', ok(async () => ({ areas: await service.serviceAreas() })));
-  r.get('/catalog/menu', ok(async (_u, req) => service.menuForArea(req.query.area)));
+  r.get('/catalog/menu', ok(async (_u, req) => service.menuForArea(req.query.area, req.query.kitchen)));
   // Food photos are public, like the menu. Served through the server so the storage bucket stays private.
   r.get('/catalog/photos/:kitchenId/:itemId', async (req, res) => {
     try {
@@ -48,6 +48,18 @@ function createAppRouter({ service, requireAuth, verifyCsrf }) {
       return res.status(500).json({ error: 'Unable to load the photo.' });
     }
   });
+
+  r.get('/catalog/banners/:kitchenId', async (req, res) => {
+  try {
+    const banner = await service.getKitchenBanner(req.params.kitchenId);
+    if (!banner) return res.status(404).json({ error: 'Banner not found.' });
+    res.set({ 'Content-Type': banner.mimeType, 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
+    return res.send(banner.buffer);
+  } catch (err) {
+    console.error('Banner error:', err instanceof Error ? err.message : 'Unknown error');
+    return res.status(500).json({ error: 'Unable to load the banner.' });
+  }
+});
 
   // Menu management (operations)
   r.get('/menu', authed, ok((u) => service.staffMenu(u)));
@@ -74,6 +86,8 @@ function createAppRouter({ service, requireAuth, verifyCsrf }) {
   r.put('/kitchens/:id/menu/:itemId', mutate, ok((u, req) => service.setItemAvailability(u, req.params.id, req.params.itemId, req.body)));
   r.put('/kitchens/:id/menu/:itemId/photo', mutate, receivePhoto, ok((u, req) => service.setItemPhoto(u, req.params.id, req.params.itemId, req.file)));
   r.delete('/kitchens/:id/menu/:itemId/photo', mutate, ok((u, req) => service.removeItemPhoto(u, req.params.id, req.params.itemId)));
+  r.put('/kitchens/:id/banner', mutate, receivePhoto, ok((u, req) => service.setKitchenBanner(u, req.params.id, req.file)));
+  r.delete('/kitchens/:id/banner', mutate, ok((u, req) => service.removeKitchenBanner(u, req.params.id)));
   r.post('/kitchens/:id/staff', mutate, ok((u, req) => service.addStaff(u, req.params.id, req.body)));
   r.delete('/kitchens/:id/staff/:userId', mutate, ok((u, req) => service.removeStaff(u, req.params.id, req.params.userId)));
 

@@ -128,7 +128,7 @@
       var grid = shown.length
         ? el('div', { className: 'kd-grid' }, shown.map(function (i) { return dishCard(k, i, cats[i.categoryId]); }))
         : el('p', { className: 'ws-empty', text: term ? 'No dishes match "' + search.value.trim() + '".' : filter === 'nophoto' ? 'Every dish has a photo.' : filter === 'off' ? 'All dishes are switched on.' : 'The menu has no dishes yet.' });
-      summarySlot.replaceChildren(summary);
+      summarySlot.replaceChildren(bannerCard(k), summary);
       chipsSlot.replaceChildren(chips);
       gridSlot.replaceChildren(grid);
     }
@@ -198,6 +198,44 @@
         toast('Photo saved. Customers now see it on the menu.');
       }).catch(fail).then(function () { URL.revokeObjectURL(local); draw(); });
     }
+
+    function bannerCard(k) {
+  var url = k.bannerUrl;
+  var frame = el('div', { className: 'kd-banner' + (url ? '' : ' is-empty') }, url
+    ? [el('img', { attrs: { src: url, alt: k.name + ' banner' } })]
+    : [el('span', { text: 'No kitchen banner yet' })]);
+  var file = el('input', { attrs: { type: 'file', accept: PHOTO_TYPES.join(','), hidden: '' } });
+  file.addEventListener('change', function () { if (file.files[0]) uploadBanner(k, file.files[0]); file.value = ''; });
+  var actions = k.canManage ? el('div', { className: 'kd-actions' }, [
+    btn(url ? 'Change banner' : 'Add banner', function () { file.click(); }, url ? '' : 'is-primary'),
+    url ? btn('Remove', function () {
+      if (!window.confirm('Remove your kitchen banner?')) return;
+      return api('/api/kitchens/' + k.id + '/banner', { method: 'DELETE' }).then(function () {
+        k.bannerUrl = null; toast('Banner removed.'); draw();
+      }).catch(fail);
+    }, 'is-danger') : null,
+    file,
+  ].filter(Boolean)) : null;
+  return el('div', { className: 'ui-card kd-banner-card' }, [
+    el('h2', { text: 'Kitchen banner' }),
+    el('p', { className: 'ui-muted', text: 'Customers see this on the kitchen list before they open your menu. A wide landscape photo works best.' }),
+    frame,
+    actions,
+  ].filter(Boolean));
+}
+
+function uploadBanner(k, f) {
+  if (PHOTO_TYPES.indexOf(f.type) < 0) return toast('Choose a JPG, PNG or WebP image.', true);
+  if (f.size > MAX_PHOTO) return toast('That image is ' + (f.size / 1048576).toFixed(1) + ' MB. Use one that is 3 MB or smaller.', true);
+  var form = new FormData();
+  form.append('photo', f);
+  toast('Uploading banner…');
+  return api('/api/kitchens/' + k.id + '/banner', { method: 'PUT', form: form }).then(function (d) {
+    k.bannerUrl = d.bannerUrl;
+    toast('Banner saved. Customers now see it.');
+    draw();
+  }).catch(fail);
+}
   }
 
   A.VIEWS.application = { label: 'My application', render: viewApplication, poll: true };

@@ -505,7 +505,7 @@ td {
     font-size: 12px;
 }
 
-.signout-btn {
+.sign-out-btn {
     flex-shrink: 0;
     padding: 9px 18px;
     border: 0;
@@ -518,11 +518,11 @@ td {
     cursor: pointer;
 }
 
-.signout-btn:hover:not(:disabled) {
+.sign-out-btn:hover:not(:disabled) {
     opacity: 0.88;
 }
 
-.signout-btn:disabled {
+.sign-out-btn:disabled {
     opacity: 0.6;
     cursor: wait;
 }
