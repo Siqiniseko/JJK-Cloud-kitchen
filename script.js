@@ -758,6 +758,203 @@
     });
   }
 
+  // ------------------------------------------------------------------ Account verification
+  // After sign-up (signup.html) or when an unverified account logs in (index.html), the person enters
+  // the 6-digit code we sent by email or SMS. A correct code verifies the account and signs them in.
+  var verifyPanel = null;
+  var verifyTimer = null;
+
+  function postJson(url, body) {
+    return fetch(url, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Requested-With': 'fetch' },
+      body: JSON.stringify(body),
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (data) { return { ok: res.ok, status: res.status, data: data }; });
+    });
+  }
+
+  function make(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text) node.textContent = text;
+    return node;
+  }
+
+  function closeVerifyPanel() {
+    if (verifyTimer) window.clearInterval(verifyTimer);
+    verifyTimer = null;
+    if (verifyPanel) verifyPanel.remove();
+    verifyPanel = null;
+    syncAuthView();
+  }
+
+  function openVerifyPanel(info, opts) {
+    opts = opts || {};
+    if (verifyPanel) verifyPanel.remove();
+    if (verifyTimer) window.clearInterval(verifyTimer);
+    var email = info.email;
+    var channels = info.channels || { email: true, sms: false };
+    var channel = info.channel || 'email';
+
+    ['.mode-switch', '.auth-social-block', 'form[data-form="login"]', 'form[data-form="signup"]', '[data-reset-panel]', '[data-testid="text-account-switch"]'].forEach(function (sel) {
+      var node = document.querySelector(sel);
+      if (node) node.hidden = true;
+    });
+    var kicker = document.querySelector('.form-kicker');
+    var title = document.querySelector('.form-heading h2');
+    var subtitle = document.querySelector('.form-subtitle');
+    [kicker, title, subtitle].forEach(function (node) { if (node && !node.dataset.defaultText) node.dataset.defaultText = node.textContent; });
+
+    verifyPanel = make('div', 'verify-panel');
+    verifyPanel.setAttribute('data-verify-panel', '');
+    var lead = make('p', 'verify-lead');
+    var preview = make('p', 'verify-preview');
+    var form = make('form', 'auth-form verify-form');
+    form.noValidate = true;
+    var wrap = make('div', 'field-wrap');
+    var label = make('label', 'field-label', '6-digit code');
+    label.setAttribute('for', 'verifyCode');
+    var shell = make('div', 'input-shell');
+    var input = make('input');
+    input.id = 'verifyCode';
+    input.name = 'verifyCode';
+    input.type = 'text';
+    input.inputMode = 'numeric';
+    input.maxLength = 6;
+    input.placeholder = '123456';
+    input.autocomplete = 'one-time-code';
+    input.setAttribute('aria-describedby', 'verifyCode-error');
+    input.setAttribute('data-testid', 'input-verify-code');
+    var err = make('p', 'field-error');
+    err.id = 'verifyCode-error';
+    err.setAttribute('role', 'alert');
+    err.hidden = true;
+    shell.appendChild(input);
+    wrap.append(label, shell, err);
+    var submit = make('button', 'submit-button', 'Verify and continue');
+    submit.type = 'submit';
+    submit.setAttribute('data-testid', 'button-verify');
+    form.append(wrap, submit);
+
+    var actions = make('div', 'verify-actions');
+    var resend = make('button', 'verify-link');
+    resend.type = 'button';
+    resend.setAttribute('data-testid', 'button-resend-code');
+    var swap = make('button', 'verify-link');
+    swap.type = 'button';
+    swap.setAttribute('data-testid', 'button-switch-channel');
+    actions.append(resend, swap);
+    var back = make('button', 'reset-back-button', opts.fromSignup ? '← Back to log in' : '← Back to log in');
+    back.type = 'button';
+    verifyPanel.append(lead, preview, form, actions, back);
+
+    var anchor = document.querySelector('.form-bottom');
+    if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(verifyPanel, anchor);
+    else document.querySelector('form[data-form]').parentNode.appendChild(verifyPanel);
+
+    function render(data) {
+      if (data.channel) channel = data.channel;
+      if (kicker) kicker.textContent = 'VERIFY YOUR ACCOUNT';
+      if (title) title.textContent = channel === 'sms' ? 'Check your phone.' : 'Check your email.';
+      if (subtitle) subtitle.textContent = 'For your security, every new account is verified before it can be used.';
+      lead.textContent = data.sendError
+        ? data.sendError
+        : data.sentTo
+          ? 'We sent a 6-digit code to ' + data.sentTo + '. It expires in 10 minutes.'
+          : 'Enter the code we sent you, or ask for a new one.';
+      lead.classList.toggle('is-error', Boolean(data.sendError));
+      preview.hidden = !data.previewCode;
+      preview.textContent = data.previewCode
+        ? 'Test mode: no ' + (channel === 'sms' ? 'SMS' : 'email') + ' service is set up yet, so your code is ' + data.previewCode + '.'
+        : '';
+      var other = channel === 'sms' ? 'email' : 'sms';
+      swap.hidden = !channels[other];
+      swap.textContent = other === 'sms' ? 'Text the code to my phone instead' : 'Email the code instead';
+      countdown(data.resendInSeconds || 0);
+    }
+
+    function countdown(seconds) {
+      if (verifyTimer) window.clearInterval(verifyTimer);
+      var left = seconds;
+      function tick() {
+        resend.disabled = left > 0;
+        resend.textContent = left > 0 ? 'Send a new code in ' + left + 's' : 'Send a new code';
+        if (left <= 0 && verifyTimer) { window.clearInterval(verifyTimer); verifyTimer = null; }
+        left -= 1;
+      }
+      tick();
+      if (seconds > 0) verifyTimer = window.setInterval(tick, 1000);
+    }
+
+    function showFieldError(message) {
+      err.textContent = message || '';
+      err.hidden = !message;
+      input.setAttribute('aria-invalid', message ? 'true' : 'false');
+    }
+
+    function requestCode(nextChannel, button) {
+      hideNotice();
+      button.disabled = true;
+      return postJson('/api/auth/verification/send', { email: email, channel: nextChannel }).then(function (r) {
+        if (!r.ok) {
+          showNotice((r.data && r.data.error) || 'Could not send a new code.', 'error');
+          if (r.data && r.data.retryAfter) countdown(r.data.retryAfter);
+          else button.disabled = false;
+          return;
+        }
+        if (r.data.verification && r.data.verification.required) render(r.data.verification);
+        showNotice(r.data.verification && r.data.verification.previewCode ? 'A new code is ready.' : r.data.message, 'success');
+        input.value = '';
+        input.focus();
+      }).catch(function () {
+        showNotice('Unable to reach the server. Please try again.', 'error');
+        button.disabled = false;
+      }).finally(function () { if (button === swap) swap.disabled = false; });
+    }
+
+    resend.addEventListener('click', function () { requestCode(channel, resend); });
+    swap.addEventListener('click', function () { requestCode(channel === 'sms' ? 'email' : 'sms', swap); });
+    back.addEventListener('click', function () {
+      hideNotice();
+      if (opts.fromSignup) { window.location.href = 'index.html'; return; }
+      closeVerifyPanel();
+    });
+    input.addEventListener('input', function () {
+      var digits = input.value.replace(/\D/g, '').slice(0, 6);
+      if (input.value !== digits) input.value = digits;
+      showFieldError('');
+      if (notice && notice.classList.contains('is-error')) hideNotice();
+    });
+
+    form.addEventListener('submit', function (event) {
+      event.preventDefault();
+      hideNotice();
+      if (!/^\d{6}$/.test(input.value)) { showFieldError('Enter the 6-digit code.'); input.focus(); return; }
+      var restore = setButtonLoading(submit, 'Checking code...');
+      postJson('/api/auth/verification/confirm', { email: email, code: input.value }).then(function (r) {
+        if (!r.ok) {
+          showFieldError(r.data && r.data.fieldErrors && r.data.fieldErrors.verifyCode ? r.data.fieldErrors.verifyCode : '');
+          showNotice((r.data && r.data.error) || 'That code did not work.', 'error');
+          input.select();
+          restore();
+          return;
+        }
+        var user = r.data.user;
+        if (verifyTimer) window.clearInterval(verifyTimer);
+        showNotice('Your account is verified. Opening ' + (user.partnerApplication ? 'your application' : 'your account') + '...', 'success');
+        window.location.href = user.role === 'ADMIN' ? 'admin.html' : user.dashboardRoute || '/app';
+      }).catch(function () {
+        showNotice('Unable to reach the server. Please try again.', 'error');
+        restore();
+      });
+    });
+
+    render(info);
+    input.focus();
+  }
+
   document.querySelectorAll('form[data-form]').forEach(function (form) {
     var formType = form.getAttribute('data-form');
     var formRules = rules[formType];
@@ -988,6 +1185,12 @@
           });
         })
         .then(function (result) {
+          if (!result.ok && result.data && result.data.verificationRequired && result.data.verification) {
+            if (form.elements.password) form.elements.password.value = '';
+            openVerifyPanel(result.data.verification);
+            showNotice(result.data.error, 'success');
+            return;
+          }
           if (!result.ok) {
             if (result.data && result.data.fieldErrors) {
               Object.keys(result.data.fieldErrors).forEach(function (field) {
@@ -1003,6 +1206,12 @@
           }
 
           var user = result.data.user;
+          if (formType === 'signup' && result.data.verification && result.data.verification.required) {
+            if (strengthWrap) strengthWrap.hidden = true;
+            openVerifyPanel(result.data.verification, { fromSignup: true });
+            showNotice(result.data.message, 'success');
+            return;
+          }
           if (formType === 'signup') {
             form.reset();
             syncAccountTypeUI();

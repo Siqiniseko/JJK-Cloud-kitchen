@@ -13,7 +13,7 @@
 const crypto = require('crypto');
 const { supabase } = require('./client');
 
-const NO_ID_TABLES = new Set(['kitchen_menu_items', 'kitchen_members']);
+const NO_ID_TABLES = new Set(['kitchen_menu_items', 'kitchen_members', 'verification_codes']);
 const UPDATED_AT_TABLES = new Set([
   'kitchens', 'customers', 'menu_categories', 'menu_items', 'kitchen_menu_items', 'orders', 'payments', 'fulfilments',
 ]);

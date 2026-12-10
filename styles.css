@@ -519,3 +519,16 @@ button, input { font: inherit; letter-spacing: inherit; color: inherit; backgrou
 .document-file-input::file-selector-button:hover {
   background: #365e4c;
 }
+
+/* Account verification code screen (script.js) */
+.verify-panel { display: flex; flex-direction: column; gap: 14px; }
+.verify-lead { margin: 0; color: #34463e; font-size: 13px; line-height: 1.5; }
+.verify-lead.is-error { color: #a33a27; font-weight: 600; }
+.verify-preview { margin: 0; padding: 10px 12px; border-radius: 9px; background: #fff6e4; border: 1px dashed #e2a63b; color: #6a4b12; font-size: 12px; font-weight: 600; }
+.verify-preview[hidden] { display: none; }
+.verify-form #verifyCode { letter-spacing: .4em; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.verify-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; }
+.verify-link { padding: 4px 0; border: 0; background: none; color: #244d40; font: 700 12px var(--app-font-sans); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.verify-link:disabled { color: #7d8a84; text-decoration: none; cursor: default; }
+.verify-link[hidden] { display: none; }
+.verify-link:focus-visible { outline: 3px solid hsl(154 22% 42% / .3); outline-offset: 2px; border-radius: 4px; }

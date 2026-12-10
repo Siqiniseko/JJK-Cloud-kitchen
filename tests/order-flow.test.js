@@ -170,7 +170,8 @@ test('kitchen eligibility: unavailable items and suspended kitchens block orders
 
 test('permissions: scoping and read-only roles', async () => {
   // Customers only see their own orders; ops/auditor see everything; auditor cannot change anything
-  await call('/api/auth/register', { method: 'POST', body: { fullName: 'Other Person', email: 'other@test.local', phoneNumber: '0820000001', password: 'Other1234', confirmPassword: 'Other1234', termsAccepted: true } });
+  const reg = await call('/api/auth/register', { method: 'POST', body: { fullName: 'Other Person', email: 'other@test.local', phoneNumber: '0820000001', password: 'Other1234', confirmPassword: 'Other1234', termsAccepted: true } });
+  assert.equal((await call('/api/auth/verification/confirm', { method: 'POST', body: { email: 'other@test.local', code: reg.data.verification.previewCode } })).status, 200);
   await login('other', 'other@test.local', 'Other1234');
   assert.equal((await call('/api/orders', { as: 'other' })).data.orders.length, 0);
   const all = await call('/api/orders', { as: 'auditor' });

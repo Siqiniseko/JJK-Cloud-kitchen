@@ -33,6 +33,8 @@ function mapSupabaseUserRow(row, partnerApplication = null) {
     partnerApplication,
     active: Boolean(row.is_active),
     tokenVersion: Number(row.token_version) || 1,
+    emailVerified: Boolean(row.email_verified_at),
+    phoneVerified: Boolean(row.phone_verified_at),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -110,7 +112,7 @@ const roleIdCache = new Map();
 const UNPAID_ORDER_STATUSES = new Set(['PLACED', 'PAYMENT_FAILED', 'REJECTED', 'CANCELLED', 'REFUND_PENDING', 'REFUNDED']);
 
 const USER_COLUMNS =
-  'id, full_name, email, phone_number, password_hash, is_active, token_version, created_at, updated_at, roles(name)';
+  'id, full_name, email, phone_number, password_hash, is_active, token_version, email_verified_at, phone_verified_at, created_at, updated_at, roles(name)';
 
 async function getRoleIdByName(roleName) {
   if (roleIdCache.has(roleName)) return roleIdCache.get(roleName);
@@ -196,7 +198,7 @@ const repository = {
     }
     const { data, error } = await supabase
       .from('users')
-      .select('id, full_name, email, phone_number, password_hash, is_active, token_version, created_at, updated_at, roles(name)')
+      .select('id, full_name, email, phone_number, password_hash, is_active, token_version, email_verified_at, phone_verified_at, created_at, updated_at, roles(name)')
       .eq('email', email)
       .maybeSingle();
     if (error) {
@@ -214,7 +216,7 @@ const repository = {
     }
     const { data, error } = await supabase
       .from('users')
-      .select('id, full_name, email, phone_number, password_hash, is_active, token_version, created_at, updated_at, roles(name)')
+      .select('id, full_name, email, phone_number, password_hash, is_active, token_version, email_verified_at, phone_verified_at, created_at, updated_at, roles(name)')
       .eq('id', id)
       .maybeSingle();
     if (error) {
@@ -235,6 +237,7 @@ const repository = {
     kitchenName = '',
     serviceArea = '',
     role = 'CUSTOMER',
+    verified = true,
   }) {
     const isPartner = accountType === 'kitchen_partner';
 
@@ -265,6 +268,8 @@ const repository = {
         partnerApplication,
         active: true,
         tokenVersion: 1,
+        emailVerified: Boolean(verified),
+        phoneVerified: false,
         createdAt: now,
         updatedAt: now,
       };
@@ -301,8 +306,9 @@ const repository = {
         role_id: roleId,
         is_active: true,
         token_version: 1,
+        email_verified_at: verified ? new Date().toISOString() : null,
       })
-      .select('id, full_name, email, phone_number, password_hash, is_active, token_version, created_at, updated_at, roles(name)')
+      .select('id, full_name, email, phone_number, password_hash, is_active, token_version, email_verified_at, phone_verified_at, created_at, updated_at, roles(name)')
       .single();
 
     if (userErr) {
@@ -384,7 +390,7 @@ const repository = {
         updated_at: now,
       })
       .eq('id', userId)
-      .select('id, full_name, email, phone_number, password_hash, is_active, token_version, created_at, updated_at, roles(name)')
+      .select('id, full_name, email, phone_number, password_hash, is_active, token_version, email_verified_at, phone_verified_at, created_at, updated_at, roles(name)')
       .single();
     if (error) {
       console.error('Supabase updateUserPassword error:', error.message);
@@ -409,6 +415,8 @@ const repository = {
       if (!user) return null;
       const other = memUsersByEmail.get(email);
       if (other && other.id !== userId) throw duplicate();
+      if (user.email !== email) user.emailVerified = false;
+      if (user.phoneNumber !== phoneNumber) user.phoneVerified = false;
       if (user.email !== email) {
         memUsersByEmail.delete(user.email);
         memUsersByEmail.set(email, user);
@@ -416,9 +424,13 @@ const repository = {
       }
       Object.assign(user, { fullName, email, phoneNumber, updatedAt: now });
     } else {
+      const current = await repository.findUserById(userId);
+      const patch = { full_name: fullName, email, phone_number: phoneNumber, updated_at: now };
+      if (current && current.email !== email) patch.email_verified_at = null;
+      if (current && current.phoneNumber !== phoneNumber) patch.phone_verified_at = null;
       const { error } = await supabase
         .from('users')
-        .update({ full_name: fullName, email, phone_number: phoneNumber, updated_at: now })
+        .update(patch)
         .eq('id', userId);
       if (error) {
         if (error.code === '23505') throw duplicate();
@@ -430,6 +442,40 @@ const repository = {
       await store.update('customers', { user_id: userId }, { full_name: fullName, phone_number: phoneNumber, updated_at: now });
     }
     return repository.findUserById(userId);
+  },
+
+  /** Records that the person proved they own their email ('email') or phone ('sms'). */
+  async markUserVerified(userId, channel) {
+    const now = new Date().toISOString();
+    if (!supabase) {
+      const user = memUsersById.get(userId);
+      if (!user) return null;
+      if (channel === 'sms') user.phoneVerified = true;
+      else user.emailVerified = true;
+      user.updatedAt = now;
+      return user;
+    }
+    const patch = channel === 'sms' ? { phone_verified_at: now, updated_at: now } : { email_verified_at: now, updated_at: now };
+    const { error } = await supabase.from('users').update(patch).eq('id', userId);
+    if (error) {
+      console.error('Supabase markUserVerified error:', error.message);
+      throw new Error('Failed to mark the account verified.', { cause: error });
+    }
+    return repository.findUserById(userId);
+  },
+
+  // One live verification code per user: { channel, code_hash, expires_at, attempts, sends, window_started_at, last_sent_at }
+  async getVerificationCode(userId) {
+    return store.get('verification_codes', { user_id: userId });
+  },
+  async saveVerificationCode(userId, row) {
+    await store.upsert('verification_codes', { user_id: userId, ...row }, 'user_id');
+  },
+  async bumpVerificationAttempts(userId, attempts) {
+    await store.update('verification_codes', { user_id: userId }, { attempts });
+  },
+  async deleteVerificationCode(userId) {
+    await store.remove('verification_codes', { user_id: userId });
   },
 
   async saveResetCode(email, codeHash, expiresAtMs) {

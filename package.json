@@ -8,7 +8,7 @@
     "dev": "npm run build && node server.js",
     "start": "node server.js",
     "build": "esbuild src/auth.js --bundle --format=iife --outfile=dist/auth.bundle.js --minify && node --check server.js",
-    "lint": "eslint firestore.rules && node --check server.js && node --check script.js && node --check app.js && node --check customer.js && node --check kitchen.js && node --check staff.js && node --check ops.js && node --check driver.js && node --check auditor.js && node --check src/db/photos.js && node --check src/db/repository.js && node --check src/db/store.js && node --check src/db/client.js && node --check src/db/seed.js && node --check src/routes/management.js && node --check src/routes/app.js && node --check src/domain/roles.js && node --check src/domain/orders.js && node --check src/services/ordering.js",
+    "lint": "eslint firestore.rules && node --check server.js && node --check script.js && node --check app.js && node --check customer.js && node --check kitchen.js && node --check staff.js && node --check ops.js && node --check driver.js && node --check auditor.js && node --check src/db/photos.js && node --check src/db/repository.js && node --check src/db/store.js && node --check src/db/client.js && node --check src/db/seed.js && node --check src/routes/management.js && node --check src/routes/app.js && node --check src/domain/roles.js && node --check src/domain/orders.js && node --check src/services/ordering.js && node --check src/services/notify.js",
     "test": "node --test tests/*.test.js"
   },
   "dependencies": {

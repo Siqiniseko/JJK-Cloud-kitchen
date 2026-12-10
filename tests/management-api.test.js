@@ -30,6 +30,14 @@ async function login(email, password) {
   return r.data.accessToken;
 }
 const opsLogin = () => login('opsboss@test.local', 'OpsPass123');
+// New sign-ups verify with the code; without an email service the test server returns it as a preview.
+async function verify(email, reg) {
+  const code = reg.data.verification.previewCode;
+  assert.match(code, /^\d{6}$/);
+  const r = await call('/api/auth/verification/confirm', { method: 'POST', body: { email, code } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  return r;
+}
 
 function partnerForm(email) {
   const f = new FormData();
@@ -63,6 +71,7 @@ test('management API requires authentication and a management role', async () =>
     password: 'Customer123', confirmPassword: 'Customer123', termsAccepted: true,
   } });
   assert.equal(reg.status, 201);
+  await verify('cathy@test.local', reg);
   const customerToken = await login('cathy@test.local', 'Customer123');
   assert.equal((await call('/api/management/users', { token: customerToken })).status, 403);
   assert.equal((await call('/api/management/partners', { token: customerToken })).status, 403);
@@ -151,4 +160,83 @@ test('workspace is served; source files stay blocked', async () => {
   assert.equal((await fetch(`${base}/server.js`)).status, 404);
   assert.equal((await fetch(`${base}/src/routes/management.js`)).status, 404);
   assert.equal((await fetch(`${base}/tests/management-api.test.js`)).status, 404);
+});
+
+test('a new account must verify its email or phone before it can sign in', async () => {
+  const body = { fullName: 'Vera Verify', email: 'vera@test.local', phoneNumber: '082 555 0101', password: 'Verify123', confirmPassword: 'Verify123', termsAccepted: true };
+  const reg = await call('/api/auth/register', { method: 'POST', body });
+  assert.equal(reg.status, 201);
+  assert.equal(reg.data.user.emailVerified, false);
+  assert.equal(reg.data.verification.required, true);
+  assert.equal(reg.data.verification.channel, 'email');
+  assert.equal(reg.data.verification.sentTo, 'v***@test.local');
+  assert.equal(reg.data.accessToken, undefined, 'no session before verifying');
+
+  const blocked = await call('/api/auth/login', { method: 'POST', body: { email: body.email, password: body.password } });
+  assert.equal(blocked.status, 403);
+  assert.equal(blocked.data.verificationRequired, true);
+  assert.equal(blocked.data.accessToken, undefined);
+
+  // Asking again within a minute is refused; the first code still works.
+  const tooSoon = await call('/api/auth/verification/send', { method: 'POST', body: { email: body.email, channel: 'sms' } });
+  assert.equal(tooSoon.status, 429);
+
+  const wrong = await call('/api/auth/verification/confirm', { method: 'POST', body: { email: body.email, code: reg.data.verification.previewCode === '000000' ? '111111' : '000000' } });
+  assert.equal(wrong.status, 400);
+  assert.match(wrong.data.error, /4 tries left/);
+
+  const ok = await verify(body.email, reg);
+  assert.equal(ok.data.user.emailVerified, true);
+  assert.ok(ok.data.accessToken, 'verifying signs the person in');
+  const again = await call('/api/auth/verification/confirm', { method: 'POST', body: { email: body.email, code: reg.data.verification.previewCode } });
+  assert.equal(again.status, 400, 'a code works only once');
+  assert.ok(await login(body.email, body.password));
+
+  // Already verified (or unknown) accounts get the same neutral answer.
+  const neutral = await call('/api/auth/verification/send', { method: 'POST', body: { email: 'nobody@test.local' } });
+  assert.equal(neutral.status, 200);
+  assert.equal(neutral.data.verification.required, false);
+
+  const logs = await call('/api/management/audit-logs?action=ACCOUNT_VERIFIED', { token: await opsLogin() });
+  assert.ok(logs.data.logs.some((l) => l.targetId === ok.data.user.id));
+});
+
+test('codes go by email while SMS is not set up, and too many wrong codes lock the code', async () => {
+  const body = { fullName: 'Sam Sms', email: 'sam@test.local', phoneNumber: '082 555 0202', password: 'SmsPass123', confirmPassword: 'SmsPass123', termsAccepted: true, verifyBy: 'sms' };
+  const reg = await call('/api/auth/register', { method: 'POST', body });
+  assert.equal(reg.data.verification.channel, 'email', 'asking for SMS falls back to email');
+  assert.equal(reg.data.verification.sentTo, 's**@test.local');
+  assert.equal(reg.data.verification.channels.sms, false, 'the SMS option is not offered');
+  const bad = reg.data.verification.previewCode === '999999' ? '888888' : '999999';
+  for (let i = 0; i < 5; i++) await call('/api/auth/verification/confirm', { method: 'POST', body: { email: body.email, code: bad } });
+  const locked = await call('/api/auth/verification/confirm', { method: 'POST', body: { email: body.email, code: reg.data.verification.previewCode } });
+  assert.equal(locked.status, 429, 'locked after 5 wrong tries');
+  const users = await call('/api/management/users?search=sam@test.local', { token: await opsLogin() });
+  assert.equal(users.status, 200);
+});
+
+test('accounts made by operations or a kitchen manager are verified already', async () => {
+  const token = await opsLogin();
+  const made = await call('/api/management/users', { method: 'POST', token, body: {
+    fullName: 'Dina Driver', email: 'dina@test.local', phoneNumber: '0833330000', role: 'FULFILMENT_OPERATOR', password: 'Driver1234',
+  } });
+  assert.equal(made.status, 201, JSON.stringify(made.data));
+  assert.ok(await login('dina@test.local', 'Driver1234'));
+});
+
+test('password reset codes are sent to the person, not shown, when a provider is set up', async () => {
+  const notify = require('../src/services/notify');
+  assert.equal(notify.toE164('082 123 4567'), '+27821234567');
+  assert.equal(notify.toE164('+44 7700 900123'), '+447700900123');
+  assert.equal(notify.toE164('12'), null);
+  const prev = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
+  try {
+    assert.deepEqual(notify.channels(), { email: false, sms: false });
+    const r = await call('/api/auth/forgot-password', { method: 'POST', body: { email: 'opsboss@test.local' } });
+    assert.equal(r.status, 503, 'production without an email service never reveals the code');
+    assert.equal(r.data.previewCode, undefined);
+  } finally {
+    process.env.NODE_ENV = prev;
+  }
 });

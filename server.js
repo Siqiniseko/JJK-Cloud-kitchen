@@ -111,6 +111,12 @@ const JWT_REMEMBER_SECONDS = 60 * 60 * 24 * 7; // 7 days
 const SESSION_COOKIE_NAME = 'jjk_session';
 const RESET_CODE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const RESET_MAX_ATTEMPTS = 5;
+// Account verification: a 6-digit code by email or SMS before a self-registered account can sign in.
+const VERIFY_CODE_TTL_MS = 10 * 60 * 1000;
+const VERIFY_MAX_ATTEMPTS = 5;
+const VERIFY_RESEND_COOLDOWN_MS = 60 * 1000;
+const VERIFY_MAX_SENDS_PER_HOUR = 5;
+const notify = require('./src/services/notify');
 
 // Every role has its own page (HTML + CSS + JS).
 const ROLE_DASHBOARD_ROUTES = Object.freeze({
@@ -342,12 +348,84 @@ function requireRole(...allowedRoles) {
   };
 }
 
+function isVerified(user) {
+  return Boolean(user && (user.emailVerified || user.phoneVerified));
+}
+
+/**
+ * Creates and sends a fresh verification code. Respects a resend cooldown and an hourly limit.
+ * Returns { channel, sentTo, previewCode, resendInSeconds } or throws an error with .status.
+ */
+async function sendVerificationCode(user, requestedChannel) {
+  // SMS only once an SMS provider is set up; until then every code goes by email.
+  const channel = requestedChannel === 'sms' && notify.smsReady() ? 'sms' : 'email';
+  const now = Date.now();
+  const existing = await repo.getVerificationCode(user.id);
+  if (existing) {
+    const wait = new Date(existing.last_sent_at).getTime() + VERIFY_RESEND_COOLDOWN_MS - now;
+    if (wait > 0) {
+      const err = new Error(`Please wait ${Math.ceil(wait / 1000)} seconds before asking for another code.`);
+      err.status = 429;
+      err.retryAfter = Math.ceil(wait / 1000);
+      throw err;
+    }
+  }
+  const windowStart = existing && now - new Date(existing.window_started_at).getTime() < 60 * 60 * 1000
+    ? new Date(existing.window_started_at).getTime() : now;
+  const sends = windowStart === now ? 1 : (Number(existing.sends) || 0) + 1;
+  if (sends > VERIFY_MAX_SENDS_PER_HOUR) {
+    const err = new Error('Too many codes were sent. Please try again in an hour.');
+    err.status = 429;
+    throw err;
+  }
+  const code = String(crypto.randomInt(100000, 1000000));
+  let sent;
+  try {
+    sent = await notify.sendCode({ channel, user, code, purpose: 'verify' });
+  } catch (sendErr) {
+    const err = new Error(sendErr.code === 'BAD_PHONE'
+      ? 'The phone number on this account cannot receive SMS. Use email instead.'
+      : sendErr.code === 'NOT_CONFIGURED'
+        ? `Sending codes by ${channel === 'sms' ? 'SMS' : 'email'} is not available right now. Try the other option or contact support.`
+        : 'We could not send your code right now. Please try again in a minute.');
+    err.status = sendErr.code === 'BAD_PHONE' ? 400 : 503;
+    if (!sendErr.code) console.error('Verification send error:', sendErr instanceof Error ? sendErr.message : 'Unknown error');
+    throw err;
+  }
+  await repo.saveVerificationCode(user.id, {
+    channel,
+    code_hash: hashResetCode(`verify:${user.id}`, code),
+    expires_at: new Date(now + VERIFY_CODE_TTL_MS).toISOString(),
+    attempts: 0,
+    sends,
+    window_started_at: new Date(windowStart).toISOString(),
+    last_sent_at: new Date(now).toISOString(),
+  });
+  await repo.recordAudit(user.id, 'VERIFICATION_CODE_SENT', user.id, `Verification code sent by ${channel} to ${sent.sentTo}`);
+  return { ...sent, resendInSeconds: VERIFY_RESEND_COOLDOWN_MS / 1000 };
+}
+
+function verificationPayload(user, sent, sendError) {
+  return {
+    required: true,
+    email: user.email,
+    channels: notify.channels(),
+    channel: sent ? sent.channel : null,
+    sentTo: sent ? sent.sentTo : null,
+    resendInSeconds: sent ? sent.resendInSeconds : 0,
+    ...(sent && sent.previewCode ? { previewCode: sent.previewCode } : {}),
+    ...(sendError ? { sendError } : {}),
+  };
+}
+
 function toUserDto(user) {
   return {
     id: user.id,
     fullName: user.fullName,
     email: user.email,
     phoneNumber: user.phoneNumber,
+    emailVerified: Boolean(user.emailVerified),
+    phoneVerified: Boolean(user.phoneVerified),
     role: user.role,
     accountType: user.partnerApplication ? 'kitchen_partner' : user.accountType || 'customer',
     partnerApplication: user.partnerApplication || null,
@@ -387,6 +465,7 @@ app.post('/api/auth/register', checkRateLimit, verifyCsrfForMutation, handlePart
     const password = typeof body.password === 'string' ? body.password : '';
     const confirmPassword = typeof body.confirmPassword === 'string' ? body.confirmPassword : '';
     const termsAccepted = body.termsAccepted === true || body.termsAccepted === 'true';
+    const verifyBy = body.verifyBy === 'sms' ? 'sms' : 'email';
 
     const fieldErrors = {};
     if (fullName.length < 2) {
@@ -474,7 +553,15 @@ app.post('/api/auth/register', checkRateLimit, verifyCsrfForMutation, handlePart
       accountType,
       kitchenName: isPartnerApplication ? kitchenName : undefined,
       serviceArea: isPartnerApplication ? serviceArea : undefined,
+      verified: false,
     });
+    const startVerification = async () => {
+      try {
+        return verificationPayload(user, await sendVerificationCode(user, verifyBy));
+      } catch (sendErr) {
+        return verificationPayload(user, null, sendErr.message);
+      }
+    };
 
     if (isPartnerApplication) {
       const partnerId = user.partnerApplication?.id;
@@ -502,16 +589,18 @@ app.post('/api/auth/register', checkRateLimit, verifyCsrfForMutation, handlePart
      );
 
      return res.status(201).json({
-       message: `Application submitted for ${kitchenName}! Our team will review and approve your kitchen partner application. You can log in anytime to view your status.`,
+       message: `Application submitted for ${kitchenName}! Verify your account with the code we sent, then follow your application here.`,
        user: toUserDto(user),
+       verification: await startVerification(),
     });
   }
 
     await repo.recordAudit(user.id, 'CUSTOMER_REGISTER', user.id, 'Customer account registered via email');
 
     return res.status(201).json({
-      message: 'Account created successfully! Sign in with your email and password.',
+      message: 'Account created! Enter the 6-digit code we sent to verify it.',
       user: toUserDto(user),
+      verification: await startVerification(),
     });
   } catch (err) {
     if (err && err.code === 'DUPLICATE_EMAIL') {
@@ -569,6 +658,27 @@ app.post('/api/auth/login', checkRateLimit, verifyCsrfForMutation, async (req, r
       });
     }
 
+    if (!isVerified(user)) {
+      await repo.recordAudit(user.id, 'LOGIN_UNVERIFIED', user.id, 'Sign-in held until the account is verified');
+      let sent = null;
+      let sendError = null;
+      let waitSeconds = 0;
+      try {
+        sent = await sendVerificationCode(user, 'email');
+      } catch (sendErr) {
+        // A code sent less than a minute ago is still valid: just ask for it.
+        if (sendErr.status === 429 && sendErr.retryAfter) waitSeconds = sendErr.retryAfter;
+        else sendError = sendErr.message;
+      }
+      return res.status(403).json({
+        error: sent
+          ? 'Please verify your account first. We sent a 6-digit code.'
+          : 'Please verify your account first. Enter the code we sent you, or ask for a new one.',
+        verificationRequired: true,
+        verification: { ...verificationPayload(user, sent, sendError), ...(waitSeconds ? { resendInSeconds: waitSeconds } : {}) },
+      });
+    }
+
     const ttlSeconds = rememberMe ? JWT_REMEMBER_SECONDS : JWT_DEFAULT_SECONDS;
     await repo.recordAudit(user.id, 'LOGIN_SUCCESS', user.id, 'User signed in via email');
     const token = issueToken(user, ttlSeconds);
@@ -611,12 +721,22 @@ app.post('/api/auth/forgot-password', checkRateLimit, verifyCsrfForMutation, asy
     }
 
     const code = String(crypto.randomInt(100000, 1000000));
+    const channel = notify.emailReady() || !notify.smsReady() ? 'email' : 'sms';
+    let sent;
+    try {
+      sent = await notify.sendCode({ channel, user, code, purpose: 'reset' });
+    } catch (sendErr) {
+      if (!sendErr.code) console.error('Reset code send error:', sendErr instanceof Error ? sendErr.message : 'Unknown error');
+      return res.status(503).json({ error: 'We could not send a recovery code right now. Please try again later or contact support.' });
+    }
     await repo.saveResetCode(email, hashResetCode(email, code), Date.now() + RESET_CODE_TTL_MS);
-    await repo.recordAudit(user.id, 'PASSWORD_RESET_REQUESTED', user.id, 'Recovery code generated');
+    await repo.recordAudit(user.id, 'PASSWORD_RESET_REQUESTED', user.id, `Recovery code sent by ${sent.channel} to ${sent.sentTo}`);
 
     return res.status(200).json({
-      message: `Reset code generated (valid for 10 minutes). Preview code: ${code}`,
-      previewCode: code,
+      message: sent.previewCode
+        ? `Test mode (no email service set up): your recovery code is ${sent.previewCode}. It is valid for 10 minutes.`
+        : `We sent a 6-digit recovery code to ${sent.sentTo}. It is valid for 10 minutes.`,
+      ...(sent.previewCode ? { previewCode: sent.previewCode } : {}),
     });
   } catch (err) {
     console.error('Forgot password error:', err instanceof Error ? err.message : 'Unknown error');
@@ -711,6 +831,89 @@ app.post('/api/auth/reset-password', checkRateLimit, verifyCsrfForMutation, asyn
     return res.status(500).json({
       error: 'Unable to reset your password right now. Please try again.',
     });
+  }
+});
+
+// POST /api/auth/verification/send — a new verification code by email or SMS
+app.post('/api/auth/verification/send', checkRateLimit, verifyCsrfForMutation, async (req, res) => {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const channel = body.channel === 'sms' ? 'sms' : 'email';
+    if (!EMAIL_PATTERN.test(email) || email.length > 254) {
+      return res.status(400).json({ error: 'Enter a valid email address.' });
+    }
+    const user = await repo.findUserByEmail(email);
+    // Same answer whether or not the account exists or is already verified.
+    if (!user || !user.active || isVerified(user)) {
+      return res.status(200).json({ message: 'If this account still needs verifying, a new code is on its way.', verification: { required: false } });
+    }
+    const sent = await sendVerificationCode(user, channel);
+    return res.status(200).json({
+      message: sent.previewCode
+        ? `Test mode (no ${channel === 'sms' ? 'SMS' : 'email'} service set up): your code is ${sent.previewCode}.`
+        : `We sent a new code to ${sent.sentTo}.`,
+      verification: verificationPayload(user, sent),
+    });
+  } catch (err) {
+    if (err && err.status) {
+      if (err.retryAfter) res.set('Retry-After', String(err.retryAfter));
+      return res.status(err.status).json({ error: err.message, retryAfter: err.retryAfter || undefined });
+    }
+    console.error('Verification send error:', err instanceof Error ? err.message : 'Unknown error');
+    return res.status(500).json({ error: 'Unable to send a code right now. Please try again.' });
+  }
+});
+
+// POST /api/auth/verification/confirm — check the code, mark the account verified and sign in
+app.post('/api/auth/verification/confirm', checkRateLimit, verifyCsrfForMutation, async (req, res) => {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const code = typeof body.code === 'string' ? body.code.trim() : '';
+    if (!EMAIL_PATTERN.test(email) || !/^\d{6}$/.test(code)) {
+      return res.status(400).json({ error: 'Enter the 6-digit code.', fieldErrors: { verifyCode: 'Enter the 6-digit code.' } });
+    }
+    const user = await repo.findUserByEmail(email);
+    const pending = user ? await repo.getVerificationCode(user.id) : null;
+    if (!user || !user.active || !pending) {
+      return res.status(400).json({ error: 'There is no active code for this account. Ask for a new one.' });
+    }
+    if (Date.now() > new Date(pending.expires_at).getTime()) {
+      return res.status(400).json({ error: 'This code has expired. Ask for a new one.', fieldErrors: { verifyCode: 'Code expired.' } });
+    }
+    const attempts = Number(pending.attempts) || 0;
+    if (attempts >= VERIFY_MAX_ATTEMPTS) {
+      return res.status(429).json({ error: 'Too many wrong codes. Ask for a new one.' });
+    }
+    const expectedBuf = Buffer.from(pending.code_hash, 'hex');
+    const providedBuf = Buffer.from(hashResetCode(`verify:${user.id}`, code), 'hex');
+    if (expectedBuf.length !== providedBuf.length || !crypto.timingSafeEqual(expectedBuf, providedBuf)) {
+      await repo.bumpVerificationAttempts(user.id, attempts + 1);
+      const left = VERIFY_MAX_ATTEMPTS - attempts - 1;
+      return res.status(400).json({
+        error: left > 0 ? `That code is not right. ${left} ${left === 1 ? 'try' : 'tries'} left.` : 'Too many wrong codes. Ask for a new one.',
+        fieldErrors: { verifyCode: 'Wrong code.' },
+      });
+    }
+
+    await repo.markUserVerified(user.id, pending.channel);
+    await repo.deleteVerificationCode(user.id);
+    await repo.recordAudit(user.id, 'ACCOUNT_VERIFIED', user.id, `Account verified by ${pending.channel === 'sms' ? 'SMS' : 'email'}`);
+    const verifiedUser = await repo.findUserById(user.id);
+    const token = issueToken(verifiedUser, JWT_DEFAULT_SECONDS);
+    setSessionCookie(req, res, token, JWT_DEFAULT_SECONDS);
+    await repo.recordAudit(user.id, 'LOGIN_SUCCESS', user.id, 'Signed in after verifying the account');
+    return res.status(200).json({
+      message: 'Your account is verified.',
+      tokenType: 'Bearer',
+      expiresIn: JWT_DEFAULT_SECONDS,
+      accessToken: token,
+      user: toUserDto(verifiedUser),
+    });
+  } catch (err) {
+    console.error('Verification confirm error:', err instanceof Error ? err.message : 'Unknown error');
+    return res.status(500).json({ error: 'Unable to check the code right now. Please try again.' });
   }
 });
 

@@ -41,6 +41,10 @@ and the admin panel at `/admin.html` (partner applications, document review, cus
   starting password). The login works straight away and is linked to that kitchen; staff change the password on *My kitchen*.
 - **Food photos:** kitchen managers add a photo for each dish on *Menu & photos* (JPG, PNG or WebP, up to 3 MB).
   Customers see the photos on the menu. Photos are kept in a private Supabase Storage bucket and served by the app.
+- **Account verification:** every self-registered account (customers and kitchen partners) gets a 6-digit code by email
+  and cannot sign in until it is entered (SMS switches on once the Twilio settings below are added). Codes expire after 10 minutes, allow 5 tries, and can be re-sent once a minute
+  (5 per hour). Accounts made by operations or a kitchen manager are verified already. Changing your email or phone means
+  verifying it again. Without an email/SMS service, test servers show the code on screen; production refuses to send.
 - **Customers** can edit their name, email, phone and password, and save their usual area, address and collect/delivery choice.
 
 ## Environment variables
@@ -52,11 +56,15 @@ Copy `.env.example` to `.env`.
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Supabase connection. Leave empty to use the in-memory store. |
 | `JWT_SECRET` | At least 32 characters. If unset, a random one is used and sign-ins reset on restart. |
 | `OPS_EMAIL`, `OPS_PASSWORD`, `OPS_NAME`, `OPS_PHONE` | First operations manager, created on startup. Needed with Supabase so someone can approve kitchens. |
+| `RESEND_API_KEY`, `MAIL_FROM` | Sends verification and password-reset codes by email (Resend). `MAIL_FROM` e.g. `JJKhozatech <no-reply@yourdomain.co.za>`. |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | Sends verification codes by SMS (Twilio). |
+| `SMS_DEFAULT_COUNTRY_CODE` | Country code for local numbers like 082…; defaults to 27 (South Africa). |
+| `ALLOW_CODE_PREVIEW` | `true` shows codes on screen in production when no email/SMS service is set up. Demos only. |
 | `PORT` | Defaults to 3000. |
 
 ## Database (Supabase)
 
-Run the files in `supabase/migrations/` in order (`001` to `008`) in the Supabase SQL editor, or with `supabase db push`.
+Run the files in `supabase/migrations/` in order (`001` to `009`) in the Supabase SQL editor, or with `supabase db push`.
 Every table has row-level security on with no policies, so only the server (using the service-role key) can read or write.
 Money is stored in cents (ZAR).
 
@@ -98,5 +106,5 @@ docker run -p 3000:3000 --env-file .env jjk-cloud-kitchen
 ## Known limitations
 
 - Payments are simulated. There is no real payment provider.
-- No email or SMS notifications. Screens refresh every 15 seconds.
+- Email and SMS are only used for sign-in codes (verification and password reset), not order updates. Screens refresh every 15 seconds.
 - Stock and ingredient tracking is not built yet.
