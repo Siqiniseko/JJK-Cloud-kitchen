@@ -37,7 +37,7 @@
     toggle.addEventListener('click', function () { setMenu(!nav.classList.contains('is-open')); });
     $all('a', nav).forEach(function (a) { a.addEventListener('click', function () { setMenu(false); }); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && nav.classList.contains('is-open')) { setMenu(false); toggle.focus(); } });
-    window.matchMedia('(min-width: 961px)').addEventListener('change', function (m) { if (m.matches) setMenu(false); });
+    window.matchMedia('(min-width: 1101px)').addEventListener('change', function (m) { if (m.matches) setMenu(false); });
   }
 
   // ---------------------------------------------------------------- Signed in?
@@ -154,6 +154,60 @@
       live.replaceChildren.apply(live, parts);
     }).catch(function () {
       live.replaceChildren(empty('We could not load the menu for ' + area + '. Please try again in a moment.'));
+    });
+  }
+
+  // ---------------------------------------------------------------- Kitchens near me
+  // The browser asks the visitor first. The position is only used for this search and is not stored.
+  var nearBtn = $('[data-near-me]');
+  function km(n) { if (n < 0.1) return 'under 100 m'; return (n < 10 ? n.toFixed(1) : String(Math.round(n))).replace('.0', '') + ' km'; }
+  function getLocation() {
+    return new Promise(function (resolve, reject) {
+      if (!window.isSecureContext || !navigator.geolocation) return reject(new Error('This browser cannot share its location. Choose your area instead.'));
+      navigator.geolocation.getCurrentPosition(function (p) { resolve({ lat: p.coords.latitude, lng: p.coords.longitude }); }, function (err) {
+        reject(new Error(err.code === 1
+          ? 'Location is blocked for this site. Allow it in your browser settings, or choose your area instead.'
+          : 'We could not find your location. Try again, or choose your area instead.'));
+      }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+    });
+  }
+  function nearCard(k) {
+    var card = kitchenCard(k);
+    var meta = $('.kitchen__meta', card);
+    var dist = el('span', 'distance', km(k.distanceKm) + ' away');
+    meta.insertBefore(dist, meta.firstChild);
+    $('.kitchen__body', card).appendChild(el('span', 'reach ' + (k.deliversToYou ? 'reach--yes' : 'reach--no'),
+      k.deliversToYou ? 'Delivers to you' : 'Collection only · delivers up to ' + km(k.deliveryRadiusKm)));
+    return card;
+  }
+  if (nearBtn && live) {
+    var nearLabel = nearBtn.innerHTML;
+    nearBtn.addEventListener('click', function () {
+      nearBtn.disabled = true;
+      nearBtn.textContent = 'Finding you…';
+      getLocation().then(function (p) {
+        return getJson('/api/catalog/nearby?lat=' + encodeURIComponent(p.lat) + '&lng=' + encodeURIComponent(p.lng));
+      }).then(function (d) {
+        if (!d.kitchens.length) {
+          live.replaceChildren(empty('No kitchens near you have shared their location yet. Choose your area instead.'));
+          return;
+        }
+        var head = el('h3', 'live__title', 'Kitchens near you');
+        head.appendChild(el('span', null, 'Closest first · ' + d.kitchens.filter(function (k) { return k.deliversToYou; }).length + ' deliver to you'));
+        head.style.marginBottom = '14px';
+        var row = el('div', 'kitchen-row');
+        d.kitchens.slice(0, 9).forEach(function (k) { row.appendChild(nearCard(k)); });
+        var wrap = el('div', null);
+        wrap.append(head, row);
+        var cta = el('div', 'live__cta');
+        cta.appendChild(el('p', null, 'Sign in to see their menus and order. We only use your location for this search.'));
+        var go = el('a', 'btn btn--sun', signedIn ? 'Order now' : 'Create an account to order');
+        go.setAttribute('href', signedIn ? (($('[data-signed-in]') || {}).getAttribute('href') || '/index.html') : '/signup.html');
+        cta.appendChild(go);
+        live.replaceChildren(wrap, cta);
+      }).catch(function (e) {
+        live.replaceChildren(empty(e.message || 'We could not find kitchens near you. Choose your area instead.'));
+      }).then(function () { nearBtn.disabled = false; nearBtn.innerHTML = nearLabel; });
     });
   }
 

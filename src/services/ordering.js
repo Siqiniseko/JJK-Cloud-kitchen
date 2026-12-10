@@ -9,6 +9,7 @@ const bcrypt = require('bcryptjs');
 const store = require('../db/store');
 const photos = require('../db/photos');
 const rules = require('../domain/orders');
+const geo = require('./geo');
 
 class AppError extends Error {
   constructor(status, message, fieldErrors) {
@@ -93,6 +94,47 @@ function createOrderingService({ repo, validators }) {
   async function kitchensInArea(area) {
     const active = await store.list('kitchens', { match: { status: 'ACTIVE' } });
     return active.filter((k) => rules.sameArea(k.service_area, area));
+  }
+
+  // ---------------------------------------------------------------- Locations
+  const kitchenPosition = (k) => geo.position(k.latitude, k.longitude);
+  const radiusOf = (k) => Number(k.delivery_radius_km) || 8;
+  const round1 = (n) => Math.round(n * 10) / 10;
+
+  /** Active kitchens nearest first, with how far away they are and whether they deliver there. */
+  async function nearbyKitchens(lat, lng) {
+    const here = geo.position(lat, lng);
+    if (!here) throw new AppError(400, 'We could not read your location. Please try again or choose your area.');
+    const active = await store.list('kitchens', { match: { status: 'ACTIVE' } });
+    const placed = active.filter(kitchenPosition);
+    const evaluated = await Promise.all(placed.map(async (k) => (await evaluateKitchens([k], { serviceArea: k.service_area }))[0]));
+    const kitchens = evaluated.map((e) => {
+      const k = e.kitchen;
+      const distance = geo.distanceKm(here, kitchenPosition(k));
+      return {
+        id: k.id, name: k.name, serviceArea: k.service_area, operatingHours: k.operating_hours,
+        distanceKm: round1(distance), deliveryRadiusKm: radiusOf(k), deliversToYou: distance <= radiusOf(k),
+        acceptingOrders: e.eligible, locationLabel: k.location_label || null,
+        bannerUrl: k.banner_path ? bannerUrl(k.id, k.banner_updated_at) : null,
+      };
+    }).sort((a, b) => a.distanceKm - b.distanceKm || a.name.localeCompare(b.name));
+    return { kitchens, withoutLocation: active.length - placed.length };
+  }
+
+  function lookupFailed(err) {
+    if (err instanceof AppError) return err;
+    return new AppError(err && err.status === 503 ? 503 : 502, err && err.status === 503 ? err.message : 'The address service did not answer. Please try again in a moment.');
+  }
+
+  async function searchPlaces(query) {
+    const q = str(query, 150);
+    if (q.length < 3) throw new AppError(400, 'Type at least 3 letters of the address, street or suburb.');
+    try { return { places: await geo.search(q) }; } catch (err) { throw lookupFailed(err); }
+  }
+
+  async function placeAt(lat, lng) {
+    if (!geo.position(lat, lng)) throw new AppError(400, 'We could not read that location.');
+    try { return { place: await geo.reverse(lat, lng) }; } catch (err) { throw lookupFailed(err); }
   }
 
   // ---------------------------------------------------------------- Catalogue (customer)
@@ -363,6 +405,17 @@ function createOrderingService({ repo, validators }) {
     const candidates = await evaluateKitchens((await kitchensInArea(value.serviceArea)).filter((k) => !onlyKitchen || k.id === onlyKitchen), {
       serviceArea: value.serviceArea, itemIds: priced.lines.map((l) => l.menuItemId),
     });
+    // Delivery to a shared location: only kitchens that deliver that far.
+    const dropAt = value.fulfilmentMethod === 'DELIVERY' && body ? geo.position(body.deliveryLatitude, body.deliveryLongitude) : null;
+    if (dropAt) {
+      candidates.forEach((c) => {
+        const at = kitchenPosition(c.kitchen);
+        if (at && geo.distanceKm(at, dropAt) > radiusOf(c.kitchen)) {
+          c.eligible = false;
+          c.reasons = c.reasons.concat(`Delivers up to ${radiusOf(c.kitchen)} km, and you are ${round1(geo.distanceKm(at, dropAt))} km away. Choose collection instead.`);
+        }
+      });
+    }
     const eligible = candidates.filter((c) => c.eligible);
     if (!eligible.length) {
       const reasons = Array.from(new Set(candidates.flatMap((c) => c.reasons)));
@@ -387,6 +440,7 @@ function createOrderingService({ repo, validators }) {
       fulfilment_method: value.fulfilmentMethod,
       service_area: chosen.service_area,
       delivery_address: value.deliveryAddress,
+      ...(dropAt ? { delivery_latitude: dropAt.lat, delivery_longitude: dropAt.lng } : {}),
       notes: value.notes || null,
       subtotal_cents: priced.subtotalCents,
       delivery_fee_cents: priced.deliveryFeeCents,
@@ -476,6 +530,7 @@ function createOrderingService({ repo, validators }) {
       customerName: isKitchen ? String(order.customer_name).split(' ')[0] : order.customer_name,
       customerPhone: showContact ? order.customer_phone : null,
       deliveryAddress: showContact ? order.delivery_address : null,
+      deliveryPosition: showContact && order.delivery_latitude != null ? { lat: order.delivery_latitude, lng: order.delivery_longitude } : null,
       notes: order.notes,
       kitchen: ctx.kitchen ? { id: ctx.kitchen.id, name: ctx.kitchen.name } : { id: order.kitchen_id, name: 'Kitchen' },
       subtotalCents: order.subtotal_cents,
@@ -760,6 +815,7 @@ function createOrderingService({ repo, validators }) {
         id: k.id, name: k.name, serviceArea: k.service_area, operatingHours: k.operating_hours, capacity: k.capacity,
         status: k.status, activeOrders, unavailableItemIds: unavailable, staff: staff.filter(Boolean), itemPhotos, products, bannerUrl: k.banner_path ? bannerUrl(k.id, k.banner_updated_at) : null,
         canManage: isOps(user) || user.role === 'KITCHEN_MANAGER',
+        latitude: k.latitude ?? null, longitude: k.longitude ?? null, locationLabel: k.location_label || null, deliveryRadiusKm: radiusOf(k),
       };
     }));
   }
@@ -787,6 +843,21 @@ function createOrderingService({ repo, validators }) {
     if (b.capacity !== undefined) {
       if (!Number.isInteger(b.capacity) || b.capacity < 1 || b.capacity > 500) throw new AppError(400, 'Capacity must be 1–500 active orders.', { capacity: 'Invalid.' });
       patch.capacity = b.capacity;
+    }
+    if (b.latitude !== undefined || b.longitude !== undefined) {
+      if (b.latitude === null && b.longitude === null) {
+        Object.assign(patch, { latitude: null, longitude: null, location_label: null });
+      } else {
+        const p = geo.position(b.latitude, b.longitude);
+        if (!p) throw new AppError(400, 'That location is not valid. Search for the kitchen address again.', { location: 'Invalid.' });
+        Object.assign(patch, { latitude: p.lat, longitude: p.lng });
+      }
+    }
+    if (b.locationLabel !== undefined && patch.latitude !== null) patch.location_label = str(b.locationLabel, 200) || null;
+    if (b.deliveryRadiusKm !== undefined) {
+      const r = Number(b.deliveryRadiusKm);
+      if (!Number.isFinite(r) || r < 0.5 || r > 100) throw new AppError(400, 'Delivery distance must be from 0.5 to 100 km.', { deliveryRadiusKm: 'Invalid.' });
+      patch.delivery_radius_km = Math.round(r * 10) / 10;
     }
     const [row] = await store.update('kitchens', { id: kitchenId }, patch);
     if (!row) throw new AppError(404, 'Kitchen not found.');
@@ -1055,7 +1126,7 @@ async function getKitchenBanner(kitchenId) {
   }
 
   return {
-    serviceAreas, menuForArea, staffMenu, saveCategory, saveMenuItem, createProduct, updateProduct, deleteProduct,
+    serviceAreas, menuForArea, nearbyKitchens, searchPlaces, placeAt, staffMenu, saveCategory, saveMenuItem, createProduct, updateProduct, deleteProduct,
     createOrder, payOrder, getOrder, listOrders, transition, qualityCheck, assignDelivery, createStaffAccount,
     eligibleKitchensForOrder, reassign, addFeedback, listFeedback,
     myKitchens, updateKitchen, setItemAvailability, addStaff, removeStaff,

@@ -36,6 +36,11 @@ function createAppRouter({ service, requireAuth, verifyCsrf }) {
   // Public catalogue
   r.get('/catalog/areas', ok(async () => ({ areas: await service.serviceAreas() })));
   r.get('/catalog/menu', ok(async (_u, req) => service.menuForArea(req.query.area, req.query.kitchen)));
+  // Kitchens nearest to a position the visitor shared (it is not stored).
+  r.get('/catalog/nearby', ok(async (_u, req) => service.nearbyKitchens(req.query.lat, req.query.lng)));
+  // Address lookups (OpenStreetMap) for signed-in users: kitchen addresses and delivery addresses.
+  r.get('/geo/search', authed, ok(async (_u, req) => service.searchPlaces(req.query.q)));
+  r.get('/geo/reverse', authed, ok(async (_u, req) => service.placeAt(req.query.lat, req.query.lng)));
   // Food photos are public, like the menu. Served through the server so the storage bucket stays private.
   r.get('/catalog/photos/:kitchenId/:itemId', async (req, res) => {
     try {

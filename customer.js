@@ -13,7 +13,9 @@
 
   var NOT_PAID = ['PLACED', 'PAYMENT_FAILED', 'REJECTED', 'CANCELLED', 'REFUND_PENDING', 'REFUNDED'];
   var MAX_QTY = 20;
-  var cart = { items: new Map(), area: '', method: 'COLLECTION', address: '', notes: '', restored: false };
+  // cart.location / cart.placeLabel: the delivery spot the customer chose (kept in this browser only).
+  var cart = { items: new Map(), area: '', method: 'COLLECTION', address: '', notes: '', restored: false, location: null, placeLabel: '', kitchenId: null };
+  function km(n) { if (n < 0.1) return 'under 100 m'; return (n < 10 ? n.toFixed(1) : String(Math.round(n))).replace('.0', '') + ' km'; }
 
 
   function firstName() { return String(state.me.fullName || '').trim().split(' ')[0] || 'there'; }
@@ -37,6 +39,7 @@
     try {
       localStorage.setItem(cartKey(), JSON.stringify({
         area: cart.area, method: cart.method, notes: cart.notes,
+        location: cart.location, placeLabel: cart.placeLabel, kitchenId: cart.items.size ? cart.kitchenId : null,
         items: Array.from(cart.items.values()).map(function (l) { return { id: l.item.id, qty: l.qty }; }),
       }));
     } catch (e) { /* storage blocked: the cart simply won't survive a refresh */ }
@@ -124,15 +127,127 @@
     var menuWrap = el('div', { className: 'ws-menu' });
     var cartWrap = el('aside', { className: 'ws-cart', attrs: { 'aria-label': 'Your order', id: 'ws-cart' } });
     var cartBar = el('button', { className: 'ws-cart-bar', attrs: { type: 'button' }, on: { click: function () { cartWrap.scrollIntoView({ behavior: 'smooth', block: 'start' }); } } });
+    // "Deliver to": the customer types their address (or uses where they are) and sees the kitchens near it.
+    var deliverBar = el('section', { className: 'ws-deliver', attrs: { 'aria-label': 'Delivery address' } });
+    var areaMode = false;
+    var savedAddressHint = '';
+    var lastPlaceLabel = ''; // the address before "Change", so the delivery address follows the new one
     main.replaceChildren(
-      header('ORDER', 'What are you craving?', 'Choose your area to see what nearby kitchens are cooking.',
-        el('div', { className: 'ws-tools' }, [field('Service area', areaSel), field('Search', search)])),
+      header('ORDER', 'What are you craving?', 'Enter your delivery address to see the kitchens near you.',
+        el('div', { className: 'ws-tools' }, [field('Search the menu', search)])),
+      deliverBar,
       el('div', { className: 'ws-grid-menu' }, [menuWrap, cartWrap]),
       cartBar
     );
     var menuData = null;
     var cartError = '';
     var selectedKitchen = null;
+    var nearby = null; // kitchens sorted by distance, after "Find kitchens near me"
+
+    function renderDeliverBar() {
+      if (cart.location && !areaMode) {
+        deliverBar.replaceChildren(el('div', { className: 'ws-deliver-set' }, [
+          el('span', { className: 'ws-deliver-pin', attrs: { 'aria-hidden': 'true' }, text: '📍' }),
+          el('div', { className: 'ws-deliver-text' }, [
+            el('span', { className: 'ws-deliver-kicker', text: 'Deliver to' }),
+            el('strong', { text: cart.placeLabel || 'Your current location' }),
+          ]),
+          btn('Change', function () { lastPlaceLabel = cart.placeLabel; cart.location = null; cart.placeLabel = ''; nearby = null; saveCart(); renderDeliverBar(); renderMenu(); var q = $('input', deliverBar); if (q) q.focus(); }),
+        ]));
+        return;
+      }
+      var finder = A.placeSearch(function (p) { setPlace(p.lat, p.lng, p.label); }, 'Enter your delivery address, e.g. 12 Vilakazi St, Orlando West');
+      var q = $('input', finder);
+      q.setAttribute('aria-label', 'Your delivery address');
+      if (savedAddressHint && !q.value) q.value = savedAddressHint;
+      deliverBar.replaceChildren(
+        el('h2', { text: 'Where should we deliver?' }),
+        finder,
+        el('div', { className: 'ws-deliver-more' }, [
+          btn('📍 Use my current location', useCurrentLocation),
+          el('button', { className: 'ui-link-button ws-dark-link', text: areaMode ? 'Hide areas' : 'Or choose an area', attrs: { type: 'button' }, on: { click: function () { areaMode = !areaMode; renderDeliverBar(); } } }),
+        ]),
+        areaMode ? field('Area', areaSel) : el('span')
+      );
+      if (areaMode) areaSel.focus();
+    }
+
+    function setPlace(lat, lng, label) {
+      var previous = cart.placeLabel || lastPlaceLabel;
+      cart.location = { lat: lat, lng: lng };
+      cart.placeLabel = label || '';
+      // Use it as the delivery address unless the customer already typed their own.
+      if (label && (!cart.address.trim() || cart.address === previous)) cart.address = label;
+      areaMode = false;
+      saveCart();
+      renderDeliverBar();
+      renderCart();
+      return loadNearby();
+    }
+
+    function useCurrentLocation() {
+      return A.getLocation().then(function (p) {
+        return api('/api/geo/reverse?lat=' + p.lat + '&lng=' + p.lng)
+          .then(function (d) { return d.place ? d.place.label : ''; }, function () { return ''; })
+          .then(function (label) { return setPlace(p.lat, p.lng, label); });
+      }).catch(fail);
+    }
+
+    function loadNearby() {
+      if (!cart.location) return Promise.resolve();
+      menuWrap.replaceChildren(el('p', { className: 'ws-empty', text: 'Finding kitchens near you…' }));
+      return api('/api/catalog/nearby?lat=' + cart.location.lat + '&lng=' + cart.location.lng).then(function (d) {
+        nearby = d;
+        if (!cart.items.size) selectedKitchen = null;
+        else if (selectedKitchen) {
+          // Same kitchen, new address: update how far it is and whether it delivers there.
+          var fresh = d.kitchens.filter(function (k) { return k.id === selectedKitchen.id; })[0];
+          selectedKitchen = Object.assign({}, selectedKitchen, fresh || { distanceKm: null, deliversToYou: false });
+          renderCart();
+        }
+        renderMenu();
+      }).catch(function (e) { menuWrap.replaceChildren(el('p', { className: 'ws-empty', text: e.message })); });
+    }
+
+    // Kitchens nearest first, with the distance and whether they deliver to the customer.
+    function nearbyCards() {
+      var list = nearby.kitchens;
+      return el('div', { className: 'ws-kitchen-picker' }, [
+        el('div', { className: 'ws-near-head' }, [
+          el('p', { className: 'ws-kitchens', text: list.length
+            ? list.length + ' kitchen' + (list.length === 1 ? '' : 's') + ' near this address, closest first. Tap one to see its menu.'
+            : 'No kitchens near this address have shared their location yet. Try choosing an area.' }),
+          el('button', { className: 'ui-link-button ws-dark-link', text: 'Choose an area instead', attrs: { type: 'button' }, on: { click: function () { areaMode = true; nearby = null; renderDeliverBar(); renderMenu(); } } }),
+        ]),
+        el('div', { className: 'ws-kitchen-cards' }, list.map(function (k) {
+          return el('button', { className: 'ws-kitchen-card ' + (k.acceptingOrders ? 'is-open' : 'is-closed'),
+            attrs: { type: 'button', 'aria-label': 'Open the menu for ' + k.name + ', ' + km(k.distanceKm) + ' away' }, on: { click: function () { openNearby(k); } } }, [
+            k.bannerUrl
+              ? el('img', { className: 'ws-kitchen-banner', attrs: { src: k.bannerUrl, alt: '', loading: 'lazy' } })
+              : el('span', { className: 'ws-kitchen-banner is-empty', text: k.name }),
+            el('strong', { text: k.name }),
+            el('span', { className: 'ws-distance', text: km(k.distanceKm) + ' away · ' + k.serviceArea }),
+            el('span', { className: 'ws-reach ' + (k.deliversToYou ? 'is-yes' : 'is-no'), text: k.deliversToYou ? 'Delivers to you' : 'Collection only (delivers up to ' + km(k.deliveryRadiusKm) + ')' }),
+            el('span', { className: 'ws-kitchen-status', text: k.acceptingOrders ? 'Open now' : 'Not taking orders right now' }),
+          ]);
+        })),
+      ]);
+    }
+
+    function openNearby(k) {
+      if (cart.items.size && selectedKitchen && selectedKitchen.id !== k.id &&
+          !window.confirm('Opening another kitchen empties your cart. Continue?')) return;
+      if (!selectedKitchen || selectedKitchen.id !== k.id) cart.items.clear();
+      cart.area = k.serviceArea;
+      if (Array.prototype.some.call(areaSel.options, function (o) { return o.value === k.serviceArea; })) areaSel.value = k.serviceArea;
+      // Too far to deliver: start on collection.
+      if (!k.deliversToYou && cart.method === 'DELIVERY') { cart.method = 'COLLECTION'; toast(k.name + ' delivers up to ' + km(k.deliveryRadiusKm) + '. You can collect your order there.'); }
+      selectedKitchen = k;
+      cart.kitchenId = k.id;
+      saveCart();
+      search.value = '';
+      loadMenu();
+    }
 
     function itemsById() {
       var m = new Map();
@@ -162,8 +277,10 @@
 function openKitchen(k) {
   if (cart.items.size && selectedKitchen && selectedKitchen.id !== k.id &&
       !window.confirm('Opening another kitchen empties your cart. Continue?')) return;
-  if (!selectedKitchen || selectedKitchen.id !== k.id) { cart.items.clear(); saveCart(); }
+  if (!selectedKitchen || selectedKitchen.id !== k.id) { cart.items.clear(); }
   selectedKitchen = k;
+  cart.kitchenId = k.id;
+  saveCart();
   search.value = '';
   loadMenu();
 }
@@ -174,12 +291,14 @@ function backToKitchens() {
   saveCart();
   selectedKitchen = null;
   search.value = '';
+  if (nearby) { renderMenu(); renderCart(); return; }
   loadMenu();
 }
 
     function renderMenu() {
+      if (!selectedKitchen && nearby) { menuWrap.replaceChildren(nearbyCards()); return; }
       if (!menuData) {
-        menuWrap.replaceChildren(el('p', { className: 'ws-empty', text: areaSel.options.length > 1 ? 'Choose a service area to see the menu.' : 'No kitchens are taking orders yet. Please check back soon.' }));
+        menuWrap.replaceChildren(el('p', { className: 'ws-empty', text: areaSel.options.length > 1 ? 'Enter your delivery address above to see the kitchens near you.' : 'No kitchens are taking orders yet. Please check back soon.' }));
         return;
       }
       if (!selectedKitchen) { menuWrap.replaceChildren(kitchenCards()); return; }
@@ -249,6 +368,15 @@ var kids = [el('div', { className: 'ws-kitchen-head' }, [
       var addr = textarea({ placeholder: 'Street address, complex/unit, landmark', maxlength: '300', rows: '2' });
       addr.value = cart.address;
       addr.addEventListener('input', function () { cart.address = addr.value; });
+      var useHere = cart.location
+        ? el('p', { className: 'ws-fine ws-use-here', text: '📍 The driver gets a map pin for your delivery address. Add your house or unit number above.' })
+        : el('button', { className: 'ui-link-button ws-dark-link ws-use-here', text: '📍 Pin my address on the map', attrs: { type: 'button' }, on: { click: function () {
+          deliverBar.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          var q = $('input', deliverBar); if (q) q.focus();
+        } } });
+      var reach = selectedKitchen && selectedKitchen.distanceKm != null && cart.method === 'DELIVERY' && !selectedKitchen.deliversToYou
+        ? el('p', { className: 'ui-form-error', text: selectedKitchen.name + ' delivers up to ' + km(selectedKitchen.deliveryRadiusKm) + ' and you are ' + km(selectedKitchen.distanceKm) + ' away. Choose Collect.' })
+        : null;
       var notes = input({ placeholder: 'e.g. no onions, extra sauce', maxlength: '300' });
       notes.value = cart.notes;
       notes.addEventListener('input', function () { cart.notes = notes.value; saveCart(); });
@@ -274,6 +402,8 @@ var kids = [el('div', { className: 'ws-kitchen-head' }, [
       })).concat([
         seg,
         cart.method === 'DELIVERY' ? field('Delivery address', addr) : null,
+        cart.method === 'DELIVERY' ? useHere : null,
+        reach,
         field('Notes for the kitchen (optional)', notes),
         el('div', { className: 'ws-totals' }, [
           el('div', {}, [el('span', { text: 'Subtotal' }), el('span', { text: money(t.subtotal) })]),
@@ -305,6 +435,9 @@ var kids = [el('div', { className: 'ws-kitchen-head' }, [
         kitchenId: selectedKitchen ? selectedKitchen.id : undefined,
         serviceArea: cart.area, fulfilmentMethod: cart.method,
         deliveryAddress: cart.method === 'DELIVERY' ? cart.address.trim() : '', notes: cart.notes.trim(),
+        // The position the customer shared: checks the kitchen delivers that far, and helps the driver.
+        deliveryLatitude: cart.method === 'DELIVERY' && cart.location ? cart.location.lat : undefined,
+        deliveryLongitude: cart.method === 'DELIVERY' && cart.location ? cart.location.lng : undefined,
         items: t.lines.map(function (l) { return { menuItemId: l.item.id, quantity: l.qty }; }),
       } }).then(function (d) {
         cart.items.clear();
@@ -339,6 +472,16 @@ var kids = [el('div', { className: 'ws-kitchen-head' }, [
             var qty = Math.min(MAX_QTY, Math.max(0, Math.floor(Number(s.qty) || 0)));
             if (item && item.available && qty) cart.items.set(item.id, { item: item, qty: qty });
           });
+          // Reopen the kitchen the cart was for, so the customer carries on where they were.
+          var back = cart.items.size && !selectedKitchen && saved.kitchenId
+            ? (d.kitchens || []).filter(function (k) { return k.id === saved.kitchenId; })[0] : null;
+          if (back) {
+            var near = nearby && nearby.kitchens.filter(function (k) { return k.id === back.id; })[0];
+            selectedKitchen = near ? Object.assign({}, back, near) : back;
+            cart.kitchenId = back.id;
+            loadMenu();
+            return;
+          }
         }
         var dropped = 0;
         Array.from(cart.items.values()).forEach(function (l) {
@@ -358,6 +501,7 @@ var kids = [el('div', { className: 'ws-kitchen-head' }, [
         return;
       }
       cart.area = areaSel.value;
+      nearby = null; // browsing by area now
       cart.items.clear();
       saveCart();
       selectedKitchen = null;
@@ -374,6 +518,11 @@ var kids = [el('div', { className: 'ws-kitchen-head' }, [
           if (saved.area && areas.indexOf(saved.area) >= 0) cart.area = saved.area;
           if (saved.method === 'DELIVERY' || saved.method === 'COLLECTION') cart.method = saved.method;
           if (typeof saved.notes === 'string') cart.notes = saved.notes;
+          if (saved.location && typeof saved.location.lat === 'number' && typeof saved.location.lng === 'number') {
+            cart.location = { lat: saved.location.lat, lng: saved.location.lng };
+            cart.placeLabel = typeof saved.placeLabel === 'string' ? saved.placeLabel : '';
+            if (!cart.address && cart.placeLabel) cart.address = cart.placeLabel;
+          }
         }
         // An empty cart starts with the customer's saved collection/delivery choice.
         if ((!saved || !saved.items || !saved.items.length) && profile.preferredMethod) cart.method = profile.preferredMethod;
@@ -383,8 +532,14 @@ var kids = [el('div', { className: 'ws-kitchen-head' }, [
       if (!cart.area && areas.length === 1) cart.area = areas[0];
       areaSel.replaceChildren(el('option', { text: areas.length ? 'Choose your area…' : 'No kitchens are live yet', attrs: { value: '' } }));
       areas.forEach(function (a) { var o = el('option', { text: a, attrs: { value: a } }); if (a === cart.area) o.selected = true; areaSel.appendChild(o); });
+      savedAddressHint = profile.defaultAddress || '';
+      renderDeliverBar();
+      // With a delivery spot: the kitchens near it (like a food delivery app). Otherwise the area, as before.
+      // With a delivery spot: the kitchens near it, like a food delivery app. The menu load restores a saved cart.
+      if (cart.location) loadNearby();
       loadMenu();
     }).catch(fail);
+    renderDeliverBar();
     renderMenu();
     renderCart();
   }

@@ -3,6 +3,7 @@
 process.env.SUPABASE_URL = '';
 process.env.SUPABASE_SERVICE_ROLE_KEY = '';
 process.env.DEMO_PASSWORD = 'DemoPass123';
+process.env.GEOCODER = 'off'; // no calls to OpenStreetMap from tests
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -369,4 +370,61 @@ test('a kitchen sells its own products, each with a photo, and orders for them g
   assert.equal(await store.get('menu_items', { id: otherProduct.id }), null, 'never-ordered product is deleted');
 
   await store.update('kitchens', { id: other.id }, { status: 'SUSPENDED' });
+});
+
+test('customers find the kitchens near them, and delivery stays inside each kitchen\'s distance', async () => {
+  const geo = require('../src/services/geo');
+  // Vilakazi Street, Soweto → Orlando West is under 1 km; → Sandton is about 20 km.
+  const kitchenAt = { lat: -26.2385, lng: 27.9086 };
+  const near = { lat: -26.2360, lng: 27.9150 };
+  const far = { lat: -26.1076, lng: 28.0567 };
+  assert.ok(geo.distanceKm(kitchenAt, near) < 1);
+  assert.ok(Math.abs(geo.distanceKm(kitchenAt, far) - 22) < 3);
+  assert.equal(geo.position('abc', 1), null);
+  assert.equal(geo.position(0, 0), null);
+  assert.equal(geo.position(91, 0), null);
+
+  const kitchenId = (await call('/api/kitchens/mine', { as: 'manager' })).data.kitchens[0].id;
+  // Not placed yet: the kitchen is left out of "near me", and counted.
+  const before = await call(`/api/catalog/nearby?lat=${near.lat}&lng=${near.lng}`);
+  assert.equal(before.status, 200);
+  assert.ok(!before.data.kitchens.some((k) => k.id === kitchenId));
+  assert.ok(before.data.withoutLocation >= 1);
+  assert.equal((await call('/api/catalog/nearby?lat=x&lng=1')).status, 400);
+
+  // The manager sets the position and delivery distance; staff cannot.
+  const set = (as, body) => call(`/api/kitchens/${kitchenId}`, { method: 'PATCH', as, body });
+  assert.equal((await set('staff', { latitude: kitchenAt.lat, longitude: kitchenAt.lng })).status, 403);
+  assert.equal((await set('manager', { latitude: 200, longitude: 1 })).status, 400);
+  assert.equal((await set('manager', { deliveryRadiusKm: 0 })).status, 400);
+  assert.equal((await set('manager', { latitude: kitchenAt.lat, longitude: kitchenAt.lng, locationLabel: 'Vilakazi St, Orlando West', deliveryRadiusKm: 5 })).status, 200);
+  const mine = (await call('/api/kitchens/mine', { as: 'manager' })).data.kitchens[0];
+  assert.equal(mine.latitude, kitchenAt.lat);
+  assert.equal(mine.deliveryRadiusKm, 5);
+
+  const nearList = (await call(`/api/catalog/nearby?lat=${near.lat}&lng=${near.lng}`)).data.kitchens;
+  const here = nearList.find((k) => k.id === kitchenId);
+  assert.ok(here && here.distanceKm < 1 && here.deliversToYou && here.acceptingOrders);
+  const farOne = (await call(`/api/catalog/nearby?lat=${far.lat}&lng=${far.lng}`)).data.kitchens.find((k) => k.id === kitchenId);
+  assert.ok(farOne.distanceKm > 15 && !farOne.deliversToYou, 'too far to deliver');
+
+  // Delivery to a far position is refused; collection is fine; a near delivery keeps the position for the driver.
+  const { burger } = await menuIds();
+  const order = (method, at) => call('/api/orders', { method: 'POST', as: 'customer', body: {
+    serviceArea: 'Soweto', kitchenId, fulfilmentMethod: method, deliveryAddress: method === 'DELIVERY' ? '1 Test Street, Soweto' : '',
+    deliveryLatitude: at && at.lat, deliveryLongitude: at && at.lng, items: [{ menuItemId: burger.id, quantity: 1 }],
+  } });
+  const tooFar = await order('DELIVERY', far);
+  assert.equal(tooFar.status, 409);
+  assert.match(tooFar.data.error, /Delivers up to 5 km/);
+  assert.equal((await order('COLLECTION', far)).status, 201);
+  const ok = await order('DELIVERY', near);
+  assert.equal(ok.status, 201, JSON.stringify(ok.data));
+  assert.deepEqual(ok.data.order.deliveryPosition, near);
+  assert.equal((await order('DELIVERY', null)).status, 201, 'without a shared position the area decides');
+
+  // Address lookups need a login; with lookups switched off they answer 503, not an error page.
+  assert.equal((await call('/api/geo/search?q=Vilakazi')).status, 401);
+  assert.equal((await call('/api/geo/search?q=Vilakazi', { as: 'customer' })).status, 503);
+  assert.equal((await call('/api/geo/search?q=ab', { as: 'customer' })).status, 400);
 });

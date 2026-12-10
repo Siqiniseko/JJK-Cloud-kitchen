@@ -71,9 +71,15 @@
         ]),
       ].concat(body).concat([actions]));
     }
-    function row(label, value, link) {
+    function row(label, value, link, newTab) {
       if (!value) return null;
-      return el('div', { className: 'dr-row' }, [el('span', { text: label }), link ? el('a', { text: value, attrs: { href: link } }) : el('b', { text: value })]);
+      var a = link ? el('a', { text: value, attrs: newTab ? { href: link, target: '_blank', rel: 'noopener' } : { href: link } }) : el('b', { text: value });
+      return el('div', { className: 'dr-row' }, [el('span', { text: label }), a]);
+    }
+    // Opens the phone's map app with directions: to the spot the customer shared, or else to the address.
+    function directions(o) {
+      var to = o.deliveryPosition ? o.deliveryPosition.lat + ',' + o.deliveryPosition.lng : o.deliveryAddress;
+      return to ? 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(to) : null;
     }
     function details(o) {
       return btn('Details', function () { openOrder(o.id); }, 'is-ghost');
@@ -84,6 +90,7 @@
       var card = job(o, o.status === 'OUT_FOR_DELIVERY' ? 'road' : 'mine', [
         row('Pick up at', o.kitchen.name),
         row('Deliver to', o.deliveryAddress),
+        row('Map', o.deliveryPosition ? 'Directions to the customer\'s pin' : 'Directions to the address', directions(o), true),
         row('Customer', o.customerName),
         row('Phone', o.customerPhone, o.customerPhone ? 'tel:' + o.customerPhone.replace(/[^\d+]/g, '') : null),
         row('Items', count(o) + ' · ' + itemsText(o)),

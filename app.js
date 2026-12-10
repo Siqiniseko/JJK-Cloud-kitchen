@@ -455,6 +455,86 @@
     });
   }
 
+  // ------------------------------------------------------------------ Locations
+  // The browser's position (the person allows it), with messages people understand.
+  function getLocation() {
+    return new Promise(function (resolve, reject) {
+      if (!window.isSecureContext) return reject(new Error('Location only works on the secure (https) website. Type the address instead.'));
+      if (!navigator.geolocation) return reject(new Error('This browser cannot share its location. Type the address instead.'));
+      navigator.geolocation.getCurrentPosition(function (p) {
+        resolve({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy });
+      }, function (err) {
+        reject(new Error(err.code === 1
+          ? 'Location is blocked for this site. Allow it in your browser settings, or type the address instead.'
+          : 'We could not find your location. Try again, or type the address instead.'));
+      }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+    });
+  }
+  function mapLink(lat, lng) {
+    return 'https://www.openstreetmap.org/?mlat=' + lat + '&mlon=' + lng + '#map=17/' + lat + '/' + lng;
+  }
+  // Search an address (OpenStreetMap) and pick one result. onPick({ lat, lng, label }).
+  function placeSearch(onPick, placeholder) {
+    var q = input({ type: 'search', placeholder: placeholder || 'Street and suburb, e.g. 12 Vilakazi St, Orlando West', maxlength: '150' });
+    var results = el('div', { className: 'ws-place-results', attrs: { 'aria-live': 'polite' } });
+    function run() {
+      var text = q.value.trim();
+      if (text.length < 3) { q.focus(); return toast('Type at least 3 letters of the address.', true); }
+      results.replaceChildren(el('p', { className: 'ui-muted', text: 'Searching…' }));
+      return api('/api/geo/search?q=' + encodeURIComponent(text)).then(function (d) {
+        if (!d.places.length) { results.replaceChildren(el('p', { className: 'ui-muted', text: 'No address found. Try the street name and suburb.' })); return; }
+        results.replaceChildren.apply(results, d.places.map(function (p) {
+          return el('button', { className: 'ws-place', attrs: { type: 'button', title: p.fullLabel }, on: { click: function () { results.replaceChildren(); onPick(p); } } }, [
+            el('strong', { text: p.label }), el('span', { className: 'ui-muted', text: p.fullLabel }),
+          ]);
+        }));
+      }).catch(function (e) { results.replaceChildren(el('p', { className: 'ui-muted', text: e.message })); });
+    }
+    q.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); run(); } });
+    return el('div', { className: 'ws-place-search' }, [el('div', { className: 'ws-place-row' }, [q, btn('Find', run)]), results]);
+  }
+
+  // Where the kitchen is and how far it delivers, so customers nearby find it.
+  function locationPanel(k) {
+    var pending = k.latitude != null ? { lat: k.latitude, lng: k.longitude, label: k.locationLabel || '' } : null;
+    var where = el('div', { className: 'ws-location-now' });
+    var radius = input({ type: 'number', min: '0.5', max: '100', step: '0.5', value: String(k.deliveryRadiusKm || 8), inputmode: 'decimal' });
+    radius.disabled = !k.canManage;
+    function showWhere() {
+      where.replaceChildren(pending
+        ? el('p', {}, [el('span', { text: '📍 ' + (pending.label || (pending.lat.toFixed(5) + ', ' + pending.lng.toFixed(5))) + ' ' }),
+          el('a', { className: 'ws-map-link', text: 'Check on map', attrs: { href: mapLink(pending.lat, pending.lng), target: '_blank', rel: 'noopener' } })])
+        : el('p', { className: 'ws-location-missing', text: 'Not set yet. Customers who use "Find kitchens near me" will not see this kitchen until you set it.' }));
+    }
+    showWhere();
+    var tools = k.canManage ? [
+      placeSearch(function (p) { pending = p; showWhere(); toast('Address chosen. Check it on the map, then press Save location.'); }, 'Kitchen address, e.g. 20 Rannoch Place, Westville'),
+      btn('Use where I am now', function () {
+        return getLocation().then(function (p) {
+          pending = { lat: p.lat, lng: p.lng, label: '' };
+          showWhere();
+          return api('/api/geo/reverse?lat=' + p.lat + '&lng=' + p.lng).then(function (d) {
+            if (d.place) { pending.label = d.place.label; showWhere(); }
+          }).catch(function () { /* the position is enough */ });
+        }).then(function () { toast('Location found. Only use this while you are at the kitchen. Press Save location.'); }).catch(fail);
+      }),
+    ] : [];
+    return el('div', { className: 'ws-panel' }, [
+      el('strong', { text: 'Location & delivery' }),
+      where,
+    ].concat(tools).concat([
+      field('Delivers up to (km)', radius),
+      k.canManage ? btn('Save location', function () {
+        var r = Number(radius.value);
+        if (!(r >= 0.5 && r <= 100)) { radius.focus(); return toast('Delivery distance must be from 0.5 to 100 km.', true); }
+        var body = { deliveryRadiusKm: r };
+        if (pending) { body.latitude = pending.lat; body.longitude = pending.lng; body.locationLabel = pending.label; }
+        return api('/api/kitchens/' + k.id, { method: 'PATCH', body: body })
+          .then(function () { toast('Location saved. Customers nearby can now find ' + k.name + '.'); refreshView(); }).catch(fail);
+      }, 'is-primary') : null,
+    ]).filter(Boolean));
+  }
+
   function kitchenCard(k, menu) {
     var hours = input({ value: k.operatingHours || '', placeholder: 'e.g. 09:00-21:00 (blank = always open)', maxlength: '20' });
     var cap = input({ type: 'number', min: '1', max: '500', value: String(k.capacity), inputmode: 'numeric' });
@@ -484,6 +564,7 @@
               .then(function () { toast('Kitchen updated.'); refreshView(); }).catch(fail);
           }, 'is-primary') : null,
         ].filter(Boolean)),
+        locationPanel(k),
         el('div', { className: 'ws-panel' }, [
           el('strong', { text: 'Staff' }),
           k.staff.length ? el('div', {}, k.staff.map(function (s) {
@@ -1198,7 +1279,7 @@
     progressBar: progressBar, isCustomer: isCustomer, isActiveOrder: isActiveOrder, FINISHED: FINISHED, hooks: hooks,
     reloadWith: reloadWith, isApplicant: isApplicant, DOC_LABELS: DOC_LABELS,
     STATUS: STATUS, table: table, td: td, ordersTable: ordersTable, refreshView: refreshView, closeDrawer: closeDrawer,
-    passwordCard: passwordCard, afterAction: afterAction,
+    passwordCard: passwordCard, afterAction: afterAction, getLocation: getLocation, mapLink: mapLink, placeSearch: placeSearch,
   };
 
   document.addEventListener('DOMContentLoaded', boot);

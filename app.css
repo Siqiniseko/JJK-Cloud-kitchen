@@ -76,3 +76,16 @@
 .ws-cat .ui-muted { grid-column: 1; font-size: 12px; }
 .ws-cat-actions { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 6px; }
 .ws-cat.is-hidden { opacity: .7; border-style: dashed; }
+
+/* Locations: address search, the kitchen's position, distance to kitchens */
+.ws-place-search { display: grid; gap: 8px; }
+.ws-place-row { display: flex; gap: 8px; }
+.ws-place-row input { flex: 1; min-width: 0; }
+.ws-place-results { display: grid; gap: 6px; }
+.ws-place-results:empty { display: none; }
+.ws-place { display: grid; gap: 2px; text-align: left; padding: 10px 12px; border: 1px solid hsl(38 22% 82%); border-radius: 10px; background: #fffdf8; cursor: pointer; }
+.ws-place:hover, .ws-place:focus-visible { border-color: #244d40; background: #f4faf6; }
+.ws-place span { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-location-now p { font-weight: 600; }
+.ws-location-missing { color: #8b5a2b; font-weight: 600; }
+.ws-map-link { color: #244d40; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }

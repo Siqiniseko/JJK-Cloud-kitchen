@@ -62,13 +62,14 @@ Copy `.env.example` to `.env`.
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | Sends verification codes by SMS (Twilio). |
 | `SMS_DEFAULT_COUNTRY_CODE` | Country code for local numbers like 082…; defaults to 27 (South Africa). |
 | `ALLOW_CODE_PREVIEW` | `true` shows codes on screen in production when no email/SMS service is set up. Demos only. |
+| `GEOCODER` / `GEOCODER_URL` / `GEOCODER_COUNTRY` | Address lookups for kitchen and delivery addresses use OpenStreetMap (free, 1 lookup per second, cached). `GEOCODER=off` switches them off; `GEOCODER_URL` points at another Nominatim server; country defaults to `za`. |
 | `FIREBASE_API_KEY`, `FIREBASE_PROJECT_ID`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_APP_ID`, … | Google/Apple sign-in. Served to the browser from `/firebase-config.js`; without them those buttons are switched off. |
 | `SITE_ADDRESS`, `HTTP_PORT`, `HTTPS_PORT` | Caddy (Podman): the domain to serve over HTTPS, and the host ports. |
 | `PORT` | Defaults to 3000. |
 
 ## Database (Supabase)
 
-Run the files in `supabase/migrations/` in order (`001` to `010`) in the Supabase SQL editor, or with `supabase db push`.
+Run the files in `supabase/migrations/` in order (`001` to `011`) in the Supabase SQL editor, or with `supabase db push`.
 Every table has row-level security on with no policies, so only the server (using the service-role key) can read or write.
 Money is stored in cents (ZAR).
 

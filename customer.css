@@ -126,3 +126,33 @@
 
 /* A kitchen's own product on its menu */
 .ws-own-badge { justify-self: start; padding: 2px 9px; border-radius: 999px; background: #fdf1d3; color: #7a5410; font: 700 11px var(--app-font-sans); letter-spacing: .02em; }
+
+/* Kitchens near me */
+.ws-near-me { align-self: end; white-space: nowrap; }
+.ws-near-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; }
+.ws-distance { font: 700 13px var(--app-font-sans); color: #183a2f; }
+.ws-reach { justify-self: start; padding: 2px 9px; border-radius: 999px; font: 700 11px var(--app-font-sans); }
+.ws-reach.is-yes { background: #d7eee2; color: #1d5b40; }
+.ws-reach.is-no { background: #fdf1d3; color: #7a5410; }
+.ws-use-here { justify-self: start; margin-top: -6px; }
+.ws-kitchen-card .ws-reach { align-self: flex-start; margin: 2px 12px; padding: 2px 9px; }
+
+/* Deliver to: address first, like a food delivery app */
+.ws-deliver { display: grid; gap: 10px; margin: 0 0 18px; padding: 16px 18px; border-radius: 14px; background: #183a2f; color: #fff8ec; }
+.ws-deliver h2 { font: 800 18px var(--app-font-serif); }
+.ws-deliver .ws-place-row input { min-height: 46px; padding: 10px 14px; border-radius: 10px; border: 2px solid transparent; background: #fffdf8; color: #1f2f29; font: 600 15px var(--app-font-sans); }
+.ws-deliver .ws-place-row input:focus { border-color: #f2c14e; outline: none; }
+.ws-deliver .ws-place-results .ui-muted, .ws-deliver label, .ws-deliver label span { color: #fff8ec; }
+.ws-deliver .ws-place { color: #1f2f29; }
+.ws-deliver .ws-place .ui-muted { color: #6b7a73; }
+.ws-deliver-more { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+.ws-deliver .ws-dark-link { color: #f2c14e; }
+.ws-deliver-set { display: flex; align-items: center; gap: 12px; }
+.ws-deliver-pin { font-size: 22px; }
+.ws-deliver-text { display: grid; flex: 1; min-width: 0; }
+.ws-deliver-text strong { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-deliver-kicker { font: 800 11px var(--app-font-sans); letter-spacing: .12em; text-transform: uppercase; color: #f2c14e; }
+.ws-deliver .ui-btn { min-height: 46px; padding: 0 18px; border: 0; border-radius: 10px; background: #f2c14e; color: #183a2f; font-weight: 800; opacity: 1; }
+.ws-deliver .ws-deliver-more .ui-btn, .ws-deliver-set .ui-btn { min-height: 38px; background: transparent; border: 1px solid rgba(255,248,236,.45); color: #fff8ec; }
+.ws-deliver .ws-deliver-more .ui-btn:hover, .ws-deliver-set .ui-btn:hover { background: rgba(255,248,236,.1); }
+.ws-use-here { text-align: left; }
