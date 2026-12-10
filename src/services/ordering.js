@@ -106,30 +106,41 @@ function createOrderingService({ repo, validators }) {
   async function menuForArea(area, kitchenId) {
     const serviceArea = str(area, 120);
     if (serviceArea.length < 2) throw new AppError(400, 'Choose a service area.');
-    const [kitchens, categories, items] = await Promise.all([
+    const [kitchens, categories, allItems] = await Promise.all([
       kitchensInArea(serviceArea).then((list) => (kitchenId ? list.filter((k) => k.id === String(kitchenId)) : list)),
       store.list('menu_categories', { match: { is_active: true }, orderBy: 'sort_order', ascending: true }),
       store.list('menu_items', { match: { is_published: true, is_available: true }, orderBy: 'name', ascending: true }),
     ]);
+    const kitchenById = new Map(kitchens.map((k) => [k.id, k]));
     const evaluated = await evaluateKitchens(kitchens, { serviceArea });
     const open = evaluated.filter((e) => e.eligible);
     const photoRows = kitchens.length
       ? (await store.list('kitchen_menu_items', { in: { kitchen_id: kitchens.map((k) => k.id) } })).filter((r) => r.photo_path)
       : [];
     const openIds = open.map((e) => e.kitchen.id);
-    const photoFor = (itemId) => {
-      const rows = photoRows.filter((r) => r.menu_item_id === itemId);
+    const photoFor = (item) => {
+      const rows = photoRows.filter((r) => r.menu_item_id === item.id && (!item.kitchen_id || r.kitchen_id === item.kitchen_id));
       const row = rows.find((r) => openIds.includes(r.kitchen_id)) || rows[0];
-      return row ? photoUrl(row.kitchen_id, itemId, row.photo_updated_at) : null;
+      return row ? photoUrl(row.kitchen_id, item.id, row.photo_updated_at) : null;
     };
+    // Brand dishes, plus each listed kitchen's own products (only once they have a photo).
+    const items = allItems
+      .filter((i) => !i.archived_at && (!i.kitchen_id || kitchenById.has(i.kitchen_id)))
+      .filter((i) => !i.kitchen_id || photoFor(i));
+    const availableAt = (i) => open.some((e) => (!i.kitchen_id || e.kitchen.id === i.kitchen_id) && !e.unavailable.includes(i.id));
     const shaped = categories.map((c) => ({
       id: c.id,
       name: c.name,
-      items: items.filter((i) => i.category_id === c.id).map((i) => ({
-        id: i.id, name: i.name, description: i.description, priceCents: i.price_cents, allergens: i.allergens,
-        available: open.some((e) => !e.unavailable.includes(i.id)),
-        photoUrl: photoFor(i.id),
-      })),
+      items: items.filter((i) => i.category_id === c.id)
+        // A kitchen's own products first, then the brand dishes.
+        .sort((a, b) => (a.kitchen_id ? 0 : 1) - (b.kitchen_id ? 0 : 1))
+        .map((i) => ({
+          id: i.id, name: i.name, description: i.description, priceCents: i.price_cents, allergens: i.allergens,
+          available: availableAt(i),
+          photoUrl: photoFor(i),
+          kitchenId: i.kitchen_id || null,
+          kitchenName: i.kitchen_id ? kitchenById.get(i.kitchen_id).name : null,
+        })),
     })).filter((c) => c.items.length);
     return {
       serviceArea,
@@ -151,7 +162,8 @@ function createOrderingService({ repo, validators }) {
     ]);
     return {
       categories: categories.map((c) => ({ id: c.id, name: c.name, sortOrder: c.sort_order, isActive: c.is_active })),
-      items: items.map(menuItemDto),
+      // The brand menu only. Each kitchen's own products come with /kitchens/mine.
+      items: items.filter((i) => !i.kitchen_id).map(menuItemDto),
     };
   }
 
@@ -159,6 +171,96 @@ function createOrderingService({ repo, validators }) {
     return {
       id: i.id, categoryId: i.category_id, name: i.name, description: i.description, priceCents: i.price_cents,
       allergens: i.allergens, recipeRef: i.recipe_ref, isPublished: i.is_published, isAvailable: i.is_available, updatedAt: i.updated_at,
+      kitchenId: i.kitchen_id || null,
+    };
+  }
+
+  // ---------------------------------------------------------------- A kitchen's own products
+  // Kitchen managers add the products their kitchen sells. Every product needs a photo, and only that
+  // kitchen can cook it, so orders with it always go to that kitchen.
+  function productFields(b, { creating }) {
+    const patch = {};
+    const fe = {};
+    if (b.name !== undefined || creating) { patch.name = str(b.name, 80); if (patch.name.length < 2) fe.name = 'Give the product a name (2–80 characters).'; }
+    if (b.description !== undefined) patch.description = str(b.description, 300) || null;
+    if (b.allergens !== undefined) patch.allergens = str(b.allergens, 200) || null;
+    if (b.priceCents !== undefined || creating) {
+      const cents = typeof b.priceCents === 'string' ? Number(b.priceCents) : b.priceCents;
+      if (!Number.isInteger(cents) || cents <= 0 || cents > 1000000) fe.priceCents = 'Enter a price between R0.01 and R10,000.';
+      else patch.price_cents = cents;
+    }
+    return { patch, fe };
+  }
+
+  async function checkCategory(categoryId, fe, patch) {
+    if (!UUID.test(String(categoryId || ''))) { fe.categoryId = 'Choose a category.'; return; }
+    const cat = await store.get('menu_categories', { id: categoryId });
+    if (!cat || cat.is_active === false) fe.categoryId = 'Choose a category.';
+    else patch.category_id = categoryId;
+  }
+
+  async function ownProduct(kitchenId, itemId) {
+    requireUuid(itemId, 'Product');
+    const item = await store.get('menu_items', { id: itemId });
+    if (!item || item.kitchen_id !== kitchenId || item.archived_at) throw new AppError(404, 'Product not found.');
+    return item;
+  }
+
+  async function createProduct(user, kitchenId, body, file) {
+    await assertManagesKitchen(user, kitchenId);
+    const b = body || {};
+    const { patch, fe } = productFields(b, { creating: true });
+    await checkCategory(b.categoryId, fe, patch);
+    if (!file || !file.buffer || !file.buffer.length) fe.photo = 'Add a photo of the product.';
+    else if (file.buffer.length > MAX_PHOTO_BYTES) fe.photo = 'The photo must be 3 MB or smaller.';
+    else if (!imageTypeOf(file.buffer)) fe.photo = 'The photo must be a JPG, PNG or WebP image.';
+    if (Object.keys(fe).length) throw new AppError(400, fe.photo && Object.keys(fe).length === 1 ? fe.photo : 'Please check the highlighted fields.', fe);
+
+    const [row] = await store.insert('menu_items', { ...patch, kitchen_id: kitchenId, is_published: true, is_available: true });
+    try {
+      await setItemPhoto(user, kitchenId, row.id, file, { quiet: true });
+    } catch (err) {
+      await store.remove('menu_items', { id: row.id });
+      throw err;
+    }
+    await audit(user, 'KITCHEN_PRODUCT_CREATED', kitchenId, `${row.name} @ ${row.price_cents}c (${row.id})`);
+    return productDto(row, await store.get('kitchen_menu_items', { kitchen_id: kitchenId, menu_item_id: row.id }));
+  }
+
+  async function updateProduct(user, kitchenId, itemId, body) {
+    await assertManagesKitchen(user, kitchenId);
+    await ownProduct(kitchenId, itemId);
+    const b = body || {};
+    const { patch, fe } = productFields(b, { creating: false });
+    if (b.categoryId !== undefined) await checkCategory(b.categoryId, fe, patch);
+    if (Object.keys(fe).length) throw new AppError(400, 'Please check the highlighted fields.', fe);
+    const [row] = await store.update('menu_items', { id: itemId }, patch);
+    await audit(user, 'KITCHEN_PRODUCT_UPDATED', kitchenId, `${itemId} ${JSON.stringify(patch)}`);
+    return productDto(row, await store.get('kitchen_menu_items', { kitchen_id: kitchenId, menu_item_id: itemId }));
+  }
+
+  /** Removes a product. One that was ever ordered is archived instead, so old orders keep their history. */
+  async function deleteProduct(user, kitchenId, itemId) {
+    await assertManagesKitchen(user, kitchenId);
+    const item = await ownProduct(kitchenId, itemId);
+    const ordered = (await store.list('order_items', { match: { menu_item_id: itemId }, limit: 1 })).length > 0;
+    const link = await store.get('kitchen_menu_items', { kitchen_id: kitchenId, menu_item_id: itemId });
+    if (ordered) {
+      await store.update('menu_items', { id: itemId }, { archived_at: new Date().toISOString(), is_published: false });
+    } else {
+      if (link) await store.remove('kitchen_menu_items', { kitchen_id: kitchenId, menu_item_id: itemId });
+      await store.remove('menu_items', { id: itemId });
+      if (link && link.photo_path) await photos.deletePhoto(link.photo_path);
+    }
+    await audit(user, 'KITCHEN_PRODUCT_REMOVED', kitchenId, `${item.name} (${itemId})${ordered ? ' archived' : ''}`);
+    return { kitchenId, itemId, removed: true };
+  }
+
+  function productDto(i, link) {
+    return {
+      ...menuItemDto(i),
+      photoUrl: link && link.photo_path ? photoUrl(i.kitchen_id, i.id, link.photo_updated_at) : null,
+      onToday: !link || link.is_available !== false,
     };
   }
 
@@ -248,12 +350,27 @@ function createOrderingService({ repo, validators }) {
     const priced = rules.priceOrder(value.lines, new Map(menuItems.map((i) => [i.id, i])), value.fulfilmentMethod);
     if (priced.errors.length) throw new AppError(400, priced.errors.join(' '), { items: priced.errors.join(' ') });
 
-    const candidates = await evaluateKitchens(await kitchensInArea(value.serviceArea), {
+    // A kitchen's own products can only be cooked by that kitchen, and one order goes to one kitchen.
+    // When the customer ordered from a chosen kitchen, the order goes there too.
+    const owners = new Set(menuItems.filter((i) => i.kitchen_id).map((i) => i.kitchen_id));
+    if (menuItems.some((i) => i.archived_at)) throw new AppError(400, 'An item in your cart is no longer sold. Remove it and try again.');
+    if (owners.size > 1) throw new AppError(400, 'Your cart has products from different kitchens. Order from one kitchen at a time.', { items: 'One kitchen per order.' });
+    const wanted = body && typeof body.kitchenId === 'string' && UUID.test(body.kitchenId) ? body.kitchenId : null;
+    const owner = owners.size ? Array.from(owners)[0] : null;
+    if (owner && wanted && owner !== wanted) throw new AppError(400, 'Your cart has products from another kitchen. Order from one kitchen at a time.', { items: 'One kitchen per order.' });
+    const onlyKitchen = owner || wanted;
+
+    const candidates = await evaluateKitchens((await kitchensInArea(value.serviceArea)).filter((k) => !onlyKitchen || k.id === onlyKitchen), {
       serviceArea: value.serviceArea, itemIds: priced.lines.map((l) => l.menuItemId),
     });
     const eligible = candidates.filter((c) => c.eligible);
     if (!eligible.length) {
       const reasons = Array.from(new Set(candidates.flatMap((c) => c.reasons)));
+      if (onlyKitchen) {
+        throw new AppError(409, candidates.length
+          ? `${candidates[0].kitchen.name} cannot take this order right now (${reasons.join(' ')})`
+          : `This kitchen does not deliver to ${value.serviceArea}.`);
+      }
       throw new AppError(409, candidates.length
         ? `No kitchen in ${value.serviceArea} can take this order right now (${reasons.join(' ')})`
         : `There are no active kitchens in ${value.serviceArea} yet.`);
@@ -626,10 +743,13 @@ function createOrderingService({ repo, validators }) {
       kitchens = ids.length ? await store.list('kitchens', { in: { id: ids } }) : [];
     } else throw new AppError(403, 'Your role cannot do this.');
     return Promise.all(kitchens.map(async (k) => {
-      const [unavailable, members, activeOrders, itemRows] = await Promise.all([
+      const [unavailable, members, activeOrders, itemRows, ownItems] = await Promise.all([
         unavailableItemIds(k.id), store.list('kitchen_members', { match: { kitchen_id: k.id } }), activeOrderCount(k.id),
         store.list('kitchen_menu_items', { match: { kitchen_id: k.id } }),
+        store.list('menu_items', { match: { kitchen_id: k.id }, orderBy: 'name', ascending: true }),
       ]);
+      const linkOf = new Map(itemRows.map((r) => [r.menu_item_id, r]));
+      const products = ownItems.filter((i) => !i.archived_at).map((i) => productDto(i, linkOf.get(i.id)));
       const itemPhotos = {};
       itemRows.filter((r) => r.photo_path).forEach((r) => { itemPhotos[r.menu_item_id] = photoUrl(k.id, r.menu_item_id, r.photo_updated_at); });
       const staff = await Promise.all(members.map(async (m) => {
@@ -638,7 +758,7 @@ function createOrderingService({ repo, validators }) {
       }));
       return {
         id: k.id, name: k.name, serviceArea: k.service_area, operatingHours: k.operating_hours, capacity: k.capacity,
-        status: k.status, activeOrders, unavailableItemIds: unavailable, staff: staff.filter(Boolean), itemPhotos, bannerUrl: k.banner_path ? bannerUrl(k.id, k.banner_updated_at) : null,
+        status: k.status, activeOrders, unavailableItemIds: unavailable, staff: staff.filter(Boolean), itemPhotos, products, bannerUrl: k.banner_path ? bannerUrl(k.id, k.banner_updated_at) : null,
         canManage: isOps(user) || user.role === 'KITCHEN_MANAGER',
       };
     }));
@@ -677,7 +797,8 @@ function createOrderingService({ repo, validators }) {
   async function setItemAvailability(user, kitchenId, itemId, body) {
     await assertManagesKitchen(user, kitchenId);
     requireUuid(itemId, 'Menu item');
-    if (!(await store.get('menu_items', { id: itemId }))) throw new AppError(404, 'Menu item not found.');
+    const item = await store.get('menu_items', { id: itemId });
+    if (!item || (item.kitchen_id && item.kitchen_id !== kitchenId)) throw new AppError(404, 'Menu item not found.');
     const available = Boolean(body && body.available);
     await store.upsert('kitchen_menu_items', { kitchen_id: kitchenId, menu_item_id: itemId, is_available: available }, 'kitchen_id,menu_item_id');
     await audit(user, 'KITCHEN_MENU_AVAILABILITY', kitchenId, `${itemId} available=${available}`);
@@ -685,11 +806,11 @@ function createOrderingService({ repo, validators }) {
   }
 
   // ---------------------------------------------------------------- Food photos (per kitchen, per dish)
-  async function setItemPhoto(user, kitchenId, itemId, file) {
+  async function setItemPhoto(user, kitchenId, itemId, file, { quiet = false } = {}) {
     await assertManagesKitchen(user, kitchenId);
     requireUuid(itemId, 'Menu item');
     const item = await store.get('menu_items', { id: itemId });
-    if (!item) throw new AppError(404, 'Menu item not found.');
+    if (!item || (item.kitchen_id && item.kitchen_id !== kitchenId)) throw new AppError(404, 'Menu item not found.');
     if (!file || !file.buffer || !file.buffer.length) throw new AppError(400, 'Choose a photo to upload.', { photo: 'Required.' });
     if (file.buffer.length > MAX_PHOTO_BYTES) throw new AppError(400, 'The photo must be 3 MB or smaller.', { photo: 'Too large.' });
     const type = imageTypeOf(file.buffer);
@@ -710,13 +831,15 @@ function createOrderingService({ repo, validators }) {
       throw err;
     }
     if (existing && existing.photo_path) await photos.deletePhoto(existing.photo_path);
-    await audit(user, 'KITCHEN_MENU_PHOTO_UPLOADED', kitchenId, `${item.name} (${itemId})`);
+    if (!quiet) await audit(user, 'KITCHEN_MENU_PHOTO_UPLOADED', kitchenId, `${item.name} (${itemId})`);
     return { kitchenId, itemId, photoUrl: photoUrl(kitchenId, itemId, now) };
   }
 
   async function removeItemPhoto(user, kitchenId, itemId) {
     await assertManagesKitchen(user, kitchenId);
     requireUuid(itemId, 'Menu item');
+    const item = await store.get('menu_items', { id: itemId });
+    if (item && item.kitchen_id) throw new AppError(400, 'Your own products always need a photo. Choose "Change photo" instead.');
     const existing = await store.get('kitchen_menu_items', { kitchen_id: kitchenId, menu_item_id: itemId });
     if (!existing || !existing.photo_path) return { kitchenId, itemId, photoUrl: null };
     await store.update('kitchen_menu_items', { kitchen_id: kitchenId, menu_item_id: itemId }, { photo_path: null, photo_updated_at: null });
@@ -932,7 +1055,7 @@ async function getKitchenBanner(kitchenId) {
   }
 
   return {
-    serviceAreas, menuForArea, staffMenu, saveCategory, saveMenuItem,
+    serviceAreas, menuForArea, staffMenu, saveCategory, saveMenuItem, createProduct, updateProduct, deleteProduct,
     createOrder, payOrder, getOrder, listOrders, transition, qualityCheck, assignDelivery, createStaffAccount,
     eligibleKitchensForOrder, reassign, addFeedback, listFeedback,
     myKitchens, updateKitchen, setItemAvailability, addStaff, removeStaff,

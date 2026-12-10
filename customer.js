@@ -208,6 +208,7 @@ var kids = [el('div', { className: 'ws-kitchen-head' }, [
           // Food photos come from the kitchens (Menu & photos on Kitchen.html).
           return el('article', { className: 'ws-item' + (i.photoUrl ? ' has-photo' : '') + (i.available ? '' : ' is-unavailable') + (line ? ' is-in-cart' : '') }, [
             i.photoUrl ? el('div', { className: 'ws-item-photo' }, [el('img', { attrs: { src: i.photoUrl, alt: i.name, loading: 'lazy', decoding: 'async' } })]) : null,
+            i.kitchenId ? el('span', { className: 'ws-own-badge', text: 'Kitchen special' }) : null,
             el('h3', { text: i.name }), el('p', { text: i.description || '' }),
             i.allergens ? el('p', { className: 'ws-allergens', text: 'Allergens: ' + i.allergens }) : null,
             el('div', { className: 'ws-item-foot' }, [el('span', { className: 'ws-price', text: money(i.priceCents) }), control]),
@@ -300,6 +301,8 @@ var kids = [el('div', { className: 'ws-kitchen-head' }, [
       e.target.disabled = true;
       e.target.textContent = 'Placing your order…';
       api('/api/orders', { method: 'POST', body: {
+        // The order goes to the kitchen the customer chose.
+        kitchenId: selectedKitchen ? selectedKitchen.id : undefined,
         serviceArea: cart.area, fulfilmentMethod: cart.method,
         deliveryAddress: cart.method === 'DELIVERY' ? cart.address.trim() : '', notes: cart.notes.trim(),
         items: t.lines.map(function (l) { return { menuItemId: l.item.id, quantity: l.qty }; }),

@@ -26,7 +26,7 @@ function createAppRouter({ service, requireAuth, verifyCsrf }) {
   const mutate = [verifyCsrf, requireAuth];
 
   // One food photo per request, kept in memory until it is checked and stored (3 MB max).
-  const photoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 3 * 1024 * 1024, files: 1, fields: 5 } }).single('photo');
+  const photoUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 3 * 1024 * 1024, files: 1, fields: 8, fieldSize: 4096 } }).single('photo');
   const receivePhoto = (req, res, next) => photoUpload(req, res, (err) => {
     if (!err) return next();
     const tooBig = err.code === 'LIMIT_FILE_SIZE';
@@ -83,6 +83,10 @@ function createAppRouter({ service, requireAuth, verifyCsrf }) {
   // Kitchens (manager self-service; ops see all)
   r.get('/kitchens/mine', authed, ok(async (u) => ({ kitchens: await service.myKitchens(u) })));
   r.patch('/kitchens/:id', mutate, ok((u, req) => service.updateKitchen(u, req.params.id, req.body)));
+  // A kitchen's own products (name, category, price, photo). The photo comes in the same form.
+  r.post('/kitchens/:id/products', mutate, receivePhoto, ok((u, req) => service.createProduct(u, req.params.id, req.body, req.file), 201));
+  r.patch('/kitchens/:id/products/:itemId', mutate, ok((u, req) => service.updateProduct(u, req.params.id, req.params.itemId, req.body)));
+  r.delete('/kitchens/:id/products/:itemId', mutate, ok((u, req) => service.deleteProduct(u, req.params.id, req.params.itemId)));
   r.put('/kitchens/:id/menu/:itemId', mutate, ok((u, req) => service.setItemAvailability(u, req.params.id, req.params.itemId, req.body)));
   r.put('/kitchens/:id/menu/:itemId/photo', mutate, receivePhoto, ok((u, req) => service.setItemPhoto(u, req.params.id, req.params.itemId, req.file)));
   r.delete('/kitchens/:id/menu/:itemId/photo', mutate, ok((u, req) => service.removeItemPhoto(u, req.params.id, req.params.itemId)));

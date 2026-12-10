@@ -68,7 +68,7 @@ Copy `.env.example` to `.env`.
 
 ## Database (Supabase)
 
-Run the files in `supabase/migrations/` in order (`001` to `009`) in the Supabase SQL editor, or with `supabase db push`.
+Run the files in `supabase/migrations/` in order (`001` to `010`) in the Supabase SQL editor, or with `supabase db push`.
 Every table has row-level security on with no policies, so only the server (using the service-role key) can read or write.
 Money is stored in cents (ZAR).
 

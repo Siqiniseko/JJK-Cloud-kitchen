@@ -300,3 +300,73 @@ test('quality problems are visible to operations and auditors only, and the audi
   assert.ok(qc && qc.actor && qc.actor.role === 'KITCHEN_STAFF', 'audit entries name the person and role');
   assert.equal((await call('/api/management/audit-logs', { as: 'driver' })).status, 403);
 });
+
+test('a kitchen sells its own products, each with a photo, and orders for them go to that kitchen', async () => {
+  const store = require('../src/db/store');
+  const kitchenId = (await call('/api/kitchens/mine', { as: 'manager' })).data.kitchens[0].id;
+  const category = (await call('/api/menu', { as: 'manager' })).data.categories[0];
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+  const create = (as, fields, withPhoto = true, kid = kitchenId) => {
+    const form = new FormData();
+    Object.entries(fields).forEach(([k, v]) => form.append(k, String(v)));
+    if (withPhoto) form.append('photo', new Blob([png], { type: 'image/png' }), 'kota.png');
+    return fetch(`${base}/api/kitchens/${kid}/products`, { method: 'POST', headers: { 'X-Requested-With': 'fetch', Authorization: `Bearer ${tokens[as]}` }, body: form })
+      .then(async (res) => ({ status: res.status, data: await res.json() }));
+  };
+  const fields = { name: 'Chicken Mayo Kota', categoryId: category.id, priceCents: 6500, description: 'Quarter loaf, chips, chicken mayo', allergens: 'gluten, egg' };
+
+  // A photo is required, and only the kitchen manager (or operations) adds products.
+  const noPhoto = await create('manager', fields, false);
+  assert.equal(noPhoto.status, 400);
+  assert.ok(noPhoto.data.fieldErrors.photo);
+  assert.equal((await create('staff', fields)).status, 403, 'staff cannot add products');
+  assert.equal((await create('manager', fields, true, '00000000-0000-4000-8000-000000000000')).status, 404, 'not your kitchen');
+  assert.equal((await create('manager', { ...fields, priceCents: 0 })).status, 400);
+
+  const made = await create('manager', fields);
+  assert.equal(made.status, 201, JSON.stringify(made.data));
+  const product = made.data;
+  assert.equal(product.kitchenId, kitchenId);
+  assert.ok(product.photoUrl);
+  assert.equal((await fetch(base + product.photoUrl)).status, 200);
+
+  // It shows on the kitchen's page and its menu, never on the shared brand menu.
+  const mine = (await call('/api/kitchens/mine', { as: 'manager' })).data.kitchens[0];
+  assert.ok(mine.products.some((p) => p.id === product.id));
+  assert.ok(!(await call('/api/menu', { as: 'ops' })).data.items.some((i) => i.id === product.id));
+  const onMenu = (await call(`/api/catalog/menu?area=Soweto&kitchen=${kitchenId}`)).data.categories.flatMap((c) => c.items).find((i) => i.id === product.id);
+  assert.ok(onMenu && onMenu.available && onMenu.kitchenId === kitchenId && onMenu.photoUrl);
+  assert.equal((await call(`/api/kitchens/${kitchenId}/menu/${product.id}/photo`, { method: 'DELETE', as: 'manager' })).status, 400, 'a product keeps its photo');
+
+  // A second kitchen in the same area does not list this product.
+  const [other] = await store.insert('kitchens', { name: 'Other Kitchen', service_area: 'Soweto', status: 'ACTIVE', capacity: 50, operating_hours: null });
+  const otherMenu = (await call(`/api/catalog/menu?area=Soweto&kitchen=${other.id}`)).data.categories.flatMap((c) => c.items);
+  assert.ok(!otherMenu.some((i) => i.id === product.id));
+  const otherProduct = (await create('ops', { ...fields, name: 'Other Kota' }, true, other.id)).data;
+
+  // Orders with the product go to its kitchen; one kitchen per order.
+  const order = (body) => call('/api/orders', { method: 'POST', as: 'customer', body: { serviceArea: 'Soweto', fulfilmentMethod: 'COLLECTION', ...body } });
+  const placed = await order({ items: [{ menuItemId: product.id, quantity: 2 }] });
+  assert.equal(placed.status, 201, JSON.stringify(placed.data));
+  assert.equal(placed.data.order.kitchen.id, kitchenId);
+  assert.equal(placed.data.order.totalCents, 13000);
+  assert.equal((await order({ items: [{ menuItemId: product.id, quantity: 1 }, { menuItemId: otherProduct.id, quantity: 1 }] })).status, 400, 'mixed kitchens');
+  assert.equal((await order({ kitchenId: other.id, items: [{ menuItemId: product.id, quantity: 1 }] })).status, 400, 'wrong kitchen');
+  const { burger } = await menuIds();
+  const chosen = await order({ kitchenId: other.id, items: [{ menuItemId: burger.id, quantity: 1 }] });
+  assert.equal(chosen.data.order.kitchen.id, other.id, 'brand dishes go to the kitchen the customer chose');
+
+  // Edit, switch off, then remove. A product that was ordered is archived so old orders keep their lines.
+  const edited = await call(`/api/kitchens/${kitchenId}/products/${product.id}`, { method: 'PATCH', as: 'manager', body: { priceCents: 7000 } });
+  assert.equal(edited.data.priceCents, 7000);
+  assert.equal((await call(`/api/kitchens/${kitchenId}/menu/${product.id}`, { method: 'PUT', as: 'manager', body: { available: false } })).status, 200);
+  assert.equal((await order({ items: [{ menuItemId: product.id, quantity: 1 }] })).status, 409, 'switched off');
+  assert.equal((await call(`/api/kitchens/${kitchenId}/products/${product.id}`, { method: 'DELETE', as: 'manager' })).status, 200);
+  assert.ok(!(await call('/api/kitchens/mine', { as: 'manager' })).data.kitchens[0].products.some((p) => p.id === product.id));
+  assert.ok((await store.get('menu_items', { id: product.id })).archived_at, 'ordered product is archived');
+  assert.equal((await call(`/api/orders/${placed.data.order.id}`, { as: 'customer' })).data.order.items[0].name, 'Chicken Mayo Kota');
+  assert.equal((await call(`/api/kitchens/${other.id}/products/${otherProduct.id}`, { method: 'DELETE', as: 'ops' })).status, 200);
+  assert.equal(await store.get('menu_items', { id: otherProduct.id }), null, 'never-ordered product is deleted');
+
+  await store.update('kitchens', { id: other.id }, { status: 'SUSPENDED' });
+});

@@ -222,7 +222,8 @@
       if (!data || !data.kitchen) return;
       var k = data.kitchen, term = search.value.trim().toLowerCase();
       var list = body.querySelector('.st-menu-list');
-      var dishes = data.menu.items.filter(function (i) { return i.isPublished; });
+      // The kitchen's own products first, then the brand dishes.
+      var dishes = (k.products || []).concat(data.menu.items.filter(function (i) { return i.isPublished; }));
       var offCount = dishes.filter(function (i) { return k.unavailableItemIds.indexOf(i.id) >= 0 || i.isAvailable === false; }).length;
       var kids = [el('p', { className: 'st-menu-sum', text: (dishes.length - offCount) + ' dishes on today' + (offCount ? ' · ' + offCount + ' switched off' : '') + ' · ' + k.name })];
       data.menu.categories.forEach(function (c) {

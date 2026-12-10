@@ -73,7 +73,7 @@
 
   function viewDishes(main) {
     var body = el('div', { className: 'kd-wrap' }, [el('p', { className: 'ws-empty', text: 'Loading your menu…' })]);
-    main.replaceChildren(header('KITCHEN', 'Menu & photos', 'Good photos help customers choose. Add one for each dish and switch off dishes you cannot make today.'), body);
+    main.replaceChildren(header('KITCHEN', 'Menu & photos', 'Add the products your kitchen sells, each with a photo. Switch off anything you cannot make today.'), body);
     var data = null, kitchenId = null, term = '', filter = 'all';
     var search = A.input({ type: 'search', placeholder: 'Search dishes', 'aria-label': 'Search dishes' });
     // The toolbar stays in place between redraws so the search box keeps focus while typing.
@@ -128,7 +128,10 @@
       var grid = shown.length
         ? el('div', { className: 'kd-grid' }, shown.map(function (i) { return dishCard(k, i, cats[i.categoryId]); }))
         : el('p', { className: 'ws-empty', text: term ? 'No dishes match "' + search.value.trim() + '".' : filter === 'nophoto' ? 'Every dish has a photo.' : filter === 'off' ? 'All dishes are switched on.' : 'The menu has no dishes yet.' });
-      summarySlot.replaceChildren(bannerCard(k), summary);
+      summarySlot.replaceChildren(bannerCard(k), productsCard(k), el('div', { className: 'kd-brand-head' }, [
+        el('h2', { text: 'Brand dishes' }),
+        el('p', { className: 'ui-muted', text: 'Dishes on the JJKhozatech menu that every kitchen can cook. Add your own photo and switch off the ones you do not make.' }),
+      ]), summary);
       chipsSlot.replaceChildren(chips);
       gridSlot.replaceChildren(grid);
     }
@@ -197,6 +200,175 @@
         k.itemPhotos[i.id] = d.photoUrl;
         toast('Photo saved. Customers now see it on the menu.');
       }).catch(fail).then(function () { URL.revokeObjectURL(local); draw(); });
+    }
+
+
+    // ---------------------------------------------------------------- Your products (the kitchen's own)
+    function productsCard(k) {
+      var products = k.products || [];
+      var grid = products.length
+        ? el('div', { className: 'kd-grid' }, products.map(function (p) { return productCard(k, p); }))
+        : el('div', { className: 'kd-empty-products' }, [
+          el('span', { className: 'kd-photo-icon', attrs: { 'aria-hidden': 'true' }, text: '🍽️' }),
+          el('strong', { text: 'No products yet' }),
+          el('span', { className: 'ui-muted', text: k.canManage ? 'Add the first product your kitchen sells. You need a name, a price and a photo.' : 'Your kitchen manager adds the products.' }),
+        ]);
+      return el('section', { className: 'ui-card kd-products' }, [
+        el('div', { className: 'kd-products-head' }, [
+          el('div', {}, [
+            el('h2', {}, [el('span', { text: 'Your products ' }), el('span', { className: 'kd-count', text: String(products.length) })]),
+            el('p', { className: 'ui-muted', text: 'What your kitchen sells. Every product has a photo, and customers see them first on your menu.' }),
+          ]),
+          k.canManage ? btn('+ Add a product', function () { openProductForm(k, null); }, 'is-primary') : null,
+        ].filter(Boolean)),
+        grid,
+      ]);
+    }
+
+    function productCard(k, p) {
+      var cat = data.menu.categories.filter(function (c) { return c.id === p.categoryId; })[0];
+      var frame = el('div', { className: 'kd-photo' }, [el('img', { attrs: { src: p.photoUrl, alt: p.name, loading: 'lazy' } })]);
+      var toggle = el('input', { attrs: { type: 'checkbox', role: 'switch', 'aria-label': p.name + ' available' } });
+      toggle.checked = p.onToday;
+      toggle.disabled = !k.canManage;
+      toggle.addEventListener('change', function () {
+        var want = toggle.checked;
+        toggle.disabled = true;
+        api('/api/kitchens/' + k.id + '/menu/' + p.id, { method: 'PUT', body: { available: want } }).then(function () {
+          p.onToday = want;
+          toast(p.name + (want ? ' is back on your menu.' : ' is switched off for today.'));
+          draw();
+        }).catch(function (e) { toggle.checked = !want; toggle.disabled = false; fail(e); });
+      });
+      var file = el('input', { attrs: { type: 'file', accept: PHOTO_TYPES.join(','), hidden: '' } });
+      file.addEventListener('change', function () {
+        var chosen = file.files[0];
+        file.value = '';
+        if (!chosen || !photoOk(chosen)) return;
+        frame.className = 'kd-photo is-uploading';
+        var local = URL.createObjectURL(chosen);
+        frame.replaceChildren(el('img', { attrs: { src: local, alt: p.name } }), el('span', { className: 'kd-uploading', text: 'Uploading…' }));
+        var form = new FormData();
+        form.append('photo', chosen);
+        api('/api/kitchens/' + k.id + '/menu/' + p.id + '/photo', { method: 'PUT', form: form })
+          .then(function (d) { p.photoUrl = d.photoUrl; toast('Photo saved.'); })
+          .catch(fail).then(function () { URL.revokeObjectURL(local); draw(); });
+      });
+      var actions = k.canManage ? el('div', { className: 'kd-actions' }, [
+        btn('Edit', function () { openProductForm(k, p); }),
+        btn('Change photo', function () { file.click(); }),
+        btn('Remove', function () {
+          if (!window.confirm('Remove ' + p.name + ' from your menu? Customers will no longer see it.')) return;
+          return api('/api/kitchens/' + k.id + '/products/' + p.id, { method: 'DELETE' }).then(function () {
+            k.products = k.products.filter(function (x) { return x.id !== p.id; });
+            toast(p.name + ' removed from your menu.');
+            draw();
+          }).catch(fail);
+        }, 'is-danger'),
+        file,
+      ]) : null;
+      return el('article', { className: 'kd-card is-own' + (p.onToday ? '' : ' is-off') }, [
+        frame,
+        el('div', { className: 'kd-body' }, [
+          el('span', { className: 'kd-cat', text: cat ? cat.name : 'Menu' }),
+          el('h3', { text: p.name }),
+          p.description ? el('p', { className: 'kd-desc', text: p.description }) : null,
+          p.allergens ? el('p', { className: 'kd-allergens', text: 'Allergens: ' + p.allergens }) : null,
+          el('div', { className: 'kd-row' }, [
+            el('span', { className: 'ws-price', text: A.money(p.priceCents) }),
+            el('label', { className: 'kd-switch' }, [toggle, el('span', { className: 'kd-switch-track', attrs: { 'aria-hidden': 'true' } }), el('span', { text: p.onToday ? 'On today' : 'Off today' })]),
+          ]),
+          actions,
+        ].filter(Boolean)),
+      ]);
+    }
+
+    function photoOk(f) {
+      if (PHOTO_TYPES.indexOf(f.type) < 0) { toast('Choose a JPG, PNG or WebP photo.', true); return false; }
+      if (f.size > MAX_PHOTO) { toast('That photo is ' + (f.size / 1048576).toFixed(1) + ' MB. Use one that is 3 MB or smaller.', true); return false; }
+      return true;
+    }
+
+    // Add or edit a product in the side panel. A new product needs a photo.
+    function openProductForm(k, p) {
+      var cats = data.menu.categories.filter(function (c) { return c.isActive !== false; });
+      var photoFile = null;
+      var preview = el('div', { className: 'kd-photo kd-form-photo' + (p ? '' : ' is-empty') }, p
+        ? [el('img', { attrs: { src: p.photoUrl, alt: '' } })]
+        : [el('span', { className: 'kd-photo-icon', attrs: { 'aria-hidden': 'true' }, text: '📷' }), el('span', { text: 'Add a photo of this product' })]);
+      var file = el('input', { attrs: { type: 'file', accept: PHOTO_TYPES.join(','), hidden: '' } });
+      var pickBtn = btn(p ? 'Change photo' : 'Choose photo', function () { file.click(); }, p ? '' : 'is-primary');
+      file.addEventListener('change', function () {
+        var chosen = file.files[0];
+        file.value = '';
+        if (!chosen || !photoOk(chosen)) return;
+        photoFile = chosen;
+        preview.className = 'kd-photo kd-form-photo';
+        preview.replaceChildren(el('img', { attrs: { src: URL.createObjectURL(chosen), alt: '' } }));
+        pickBtn.textContent = 'Change photo';
+        errors.photo.textContent = '';
+      });
+      var name = A.input({ maxlength: '80', placeholder: 'e.g. Chicken Mayo Kota', value: p ? p.name : '' });
+      var category = A.select([['', 'Choose a category']].concat(cats.map(function (c) { return [c.id, c.name]; })), p ? p.categoryId : '');
+      var price = A.input({ type: 'number', min: '0.01', max: '10000', step: '0.01', inputmode: 'decimal', placeholder: 'e.g. 65.00', value: p ? (p.priceCents / 100).toFixed(2) : '' });
+      var desc = A.textarea({ maxlength: '300', rows: '3', placeholder: 'What is in it? e.g. Quarter loaf, chips, polony, cheese and egg' });
+      desc.value = p && p.description ? p.description : '';
+      var allergens = A.input({ maxlength: '200', placeholder: 'Optional, e.g. gluten, egg, dairy', value: p && p.allergens ? p.allergens : '' });
+      var errors = {};
+      ['photo', 'name', 'categoryId', 'priceCents'].forEach(function (key) { errors[key] = el('span', { className: 'kd-field-error', attrs: { role: 'alert' } }); });
+
+      // A message goes away as soon as that field is filled in.
+      [[name, 'name', 'input'], [category, 'categoryId', 'change'], [price, 'priceCents', 'input']].forEach(function (f) {
+        f[0].addEventListener(f[2], function () { errors[f[1]].textContent = ''; });
+      });
+      function showErrors(fe) {
+        Object.keys(errors).forEach(function (key) { errors[key].textContent = (fe && fe[key]) || ''; });
+      }
+      function save() {
+        var fe = {};
+        var cents = Math.round(parseFloat(price.value) * 100);
+        if (!p && !photoFile) fe.photo = 'Add a photo of the product.';
+        if (name.value.trim().length < 2) fe.name = 'Give the product a name.';
+        if (!category.value) fe.categoryId = 'Choose a category.';
+        if (!(cents > 0 && cents <= 1000000)) fe.priceCents = 'Enter a price, e.g. 65.00.';
+        showErrors(fe);
+        if (Object.keys(fe).length) { toast('Please check the highlighted fields.', true); return; }
+        var fields = { name: name.value.trim(), categoryId: category.value, priceCents: cents, description: desc.value.trim(), allergens: allergens.value.trim() };
+        var done;
+        if (!p) {
+          var form = new FormData();
+          Object.keys(fields).forEach(function (key) { form.append(key, String(fields[key])); });
+          form.append('photo', photoFile);
+          done = api('/api/kitchens/' + k.id + '/products', { method: 'POST', form: form })
+            .then(function () { toast(fields.name + ' is on your menu.'); });
+        } else {
+          done = api('/api/kitchens/' + k.id + '/products/' + p.id, { method: 'PATCH', body: fields }).then(function () {
+            if (!photoFile) return;
+            var form = new FormData();
+            form.append('photo', photoFile);
+            return api('/api/kitchens/' + k.id + '/menu/' + p.id + '/photo', { method: 'PUT', form: form });
+          }).then(function () { toast(fields.name + ' saved.'); });
+        }
+        return done.then(function () { A.closeDrawer(); }).catch(function (e) { showErrors(e.fieldErrors); fail(e); });
+      }
+
+      state.drawerOrderId = null;
+      A.$('[data-drawer-body]').replaceChildren(
+        el('h2', { text: p ? 'Edit ' + p.name : 'Add a product', attrs: { id: 'drawer-title' } }),
+        el('p', { className: 'ui-muted', text: p ? 'Changes show on your menu straight away.' : 'Something your kitchen sells. Customers see it on your menu with its photo.' }),
+        el('div', { className: 'kd-form' }, [
+          el('div', { className: 'ws-field' }, [el('span', { text: 'Photo' }), preview, el('div', { className: 'kd-actions' }, [pickBtn, file]),
+            el('span', { className: 'ui-muted kd-hint', text: 'A clear photo of the real product. JPG, PNG or WebP, up to 3 MB.' }), errors.photo]),
+          el('label', { className: 'ws-field' }, [el('span', { text: 'Product name' }), name, errors.name]),
+          el('label', { className: 'ws-field' }, [el('span', { text: 'Category' }), category, errors.categoryId]),
+          el('label', { className: 'ws-field' }, [el('span', { text: 'Price (R)' }), price, errors.priceCents]),
+          el('label', { className: 'ws-field' }, [el('span', { text: 'Description' }), desc]),
+          el('label', { className: 'ws-field' }, [el('span', { text: 'Allergens' }), allergens]),
+          btn(p ? 'Save changes' : 'Add to my menu', save, 'is-primary'),
+        ])
+      );
+      A.$('[data-drawer]').hidden = false;
+      (p ? name : pickBtn).focus();
     }
 
     function bannerCard(k) {

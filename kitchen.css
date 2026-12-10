@@ -98,3 +98,19 @@
   .kd-body h3 { font-size: 15px; }
   .kd-row { flex-wrap: wrap; }
 }
+
+/* Your products: what the kitchen sells, each with its own photo */
+.kd-products { display: grid; gap: 16px; margin-bottom: 20px; }
+.kd-products-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 20px; }
+.kd-products-head h2 { display: flex; align-items: center; gap: 8px; }
+.kd-count { display: inline-grid; place-items: center; min-width: 26px; height: 26px; padding: 0 8px; border-radius: 999px; background: #f2c14e; color: #183a2f; font: 800 13px var(--app-font-sans); }
+.kd-card.is-own { border-color: hsl(42 70% 70%); }
+.kd-allergens { font-size: 12px; color: #8b5a2b; }
+.kd-empty-products { display: grid; justify-items: center; gap: 6px; padding: 28px 16px; text-align: center; border: 2px dashed hsl(38 25% 82%); border-radius: 14px; }
+.kd-brand-head { margin: 8px 0 10px; }
+.kd-brand-head h2 { margin-bottom: 2px; }
+.kd-form { display: grid; gap: 14px; }
+.kd-form-photo { border-radius: 12px; max-width: 360px; }
+.kd-hint { font-size: 12px; }
+.kd-field-error { color: #b3261e; font-size: 13px; font-weight: 600; }
+.kd-field-error:empty { display: none; }

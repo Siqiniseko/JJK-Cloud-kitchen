@@ -123,3 +123,6 @@
 .ws-kitchen-card .ws-kitchen-banner { border-radius: 0; margin-bottom: 8px; }
 .ws-kitchen-banner.is-empty { display: grid; place-items: center; background: #eee; color: #777; }
 .ws-kitchen-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 12px; }
+
+/* A kitchen's own product on its menu */
+.ws-own-badge { justify-self: start; padding: 2px 9px; border-radius: 999px; background: #fdf1d3; color: #7a5410; font: 700 11px var(--app-font-sans); letter-spacing: .02em; }
