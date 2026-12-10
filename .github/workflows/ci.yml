@@ -1,10 +1,13 @@
-# Checks every pull request into develop (and main): secret scan, lint, tests, build,
+# Checks every pull request into develop (and main) and every push to main: secret scan, lint, tests, build,
 # then builds the container with Podman and makes sure it starts and answers /api/health.
 name: CI
 
 on:
   pull_request:
     branches: [develop, main]
+  # Direct pushes to main are checked too.
+  push:
+    branches: [main]
   # Pushes to develop run these checks through deploy-staging.yml before deploying.
   workflow_call:
 
@@ -57,7 +60,7 @@ jobs:
       - name: Start and check health
         run: |
           podman run -d --name jjk-ci -p 3000:3000 --read-only --tmpfs /tmp \
-            -e JWT_SECRET="ci-only-$(openssl rand -hex 24)" \
+            -e JWT_SECRET="ci-only-$(openssl rand -hex 24)" -e ALLOW_IN_MEMORY=true \
             localhost/jjk-cloud-kitchen:ci
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:3000/api/health; then echo; exit 0; fi

@@ -77,6 +77,9 @@ jobs:
           FIREBASE_STORAGE_BUCKET: ${{ vars.FIREBASE_STORAGE_BUCKET }}
           FIREBASE_MESSAGING_SENDER_ID: ${{ vars.FIREBASE_MESSAGING_SENDER_ID }}
           FIREBASE_FIRESTORE_DATABASE_ID: ${{ vars.FIREBASE_FIRESTORE_DATABASE_ID }}
+          GEOCODER: ${{ vars.GEOCODER }}
+          GEOCODER_URL: ${{ vars.GEOCODER_URL }}
+          GEOCODER_COUNTRY: ${{ vars.GEOCODER_COUNTRY }}
         run: |
           umask 077
           : > .env
@@ -84,7 +87,8 @@ jobs:
                       GMAIL_USER GMAIL_APP_PASSWORD MAIL_FROM_NAME RESEND_API_KEY MAIL_FROM \
                       TWILIO_ACCOUNT_SID TWILIO_AUTH_TOKEN TWILIO_FROM_NUMBER \
                       FIREBASE_API_KEY FIREBASE_AUTH_DOMAIN FIREBASE_PROJECT_ID FIREBASE_APP_ID \
-                      FIREBASE_STORAGE_BUCKET FIREBASE_MESSAGING_SENDER_ID FIREBASE_FIRESTORE_DATABASE_ID; do
+                      FIREBASE_STORAGE_BUCKET FIREBASE_MESSAGING_SENDER_ID FIREBASE_FIRESTORE_DATABASE_ID \
+                      GEOCODER GEOCODER_URL GEOCODER_COUNTRY; do
             value="${!name}"
             # One line per setting; a value with a line break would break the file.
             case "$value" in *$'\n'*) echo "$name contains a line break"; exit 1;; esac

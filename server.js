@@ -1287,7 +1287,25 @@ async function seedDemoData() {
   }
 }
 
+/**
+ * In production, refuse to start without a database or a fixed sign-in key. Otherwise a missing setting
+ * would look like a working site that runs on demo data (lost on restart) and signs everyone out on restart.
+ * ALLOW_IN_MEMORY=true is only for container smoke tests.
+ */
+function productionConfigProblems() {
+  if (process.env.NODE_ENV !== 'production' || process.env.ALLOW_IN_MEMORY === 'true') return [];
+  const problems = [];
+  if (!repo.isSupabaseConfigured()) problems.push('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are not set');
+  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.trim().length < 32) problems.push('JWT_SECRET is missing or shorter than 32 characters');
+  return problems;
+}
+
 if (require.main === module) {
+  const problems = productionConfigProblems();
+  if (problems.length) {
+    console.error('Not starting in production: ' + problems.join('; ') + '. Set them in .env (or GitHub Secrets for staging).');
+    process.exit(1);
+  }
   ensureOpsManagerAccount()
     .then(seedDemoData)
     .catch((err) => console.error('Startup bootstrap failed:', err instanceof Error ? err.message : err))
@@ -1301,4 +1319,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { app, ensureOpsManagerAccount, seedDemoData };
+module.exports = { app, ensureOpsManagerAccount, seedDemoData, productionConfigProblems };

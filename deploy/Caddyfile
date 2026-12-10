@@ -8,7 +8,11 @@
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
-		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		# Location is allowed for this site only ("Use my current location"); other sites in a frame get nothing.
+		Permissions-Policy "camera=(), microphone=(), geolocation=(self)"
+		# No other website may show these pages in a frame (stops clickjacking).
+		X-Frame-Options "DENY"
+		Content-Security-Policy "frame-ancestors 'none'"
 		-Server
 	}
 

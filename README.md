@@ -62,6 +62,7 @@ Copy `.env.example` to `.env`.
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | Sends verification codes by SMS (Twilio). |
 | `SMS_DEFAULT_COUNTRY_CODE` | Country code for local numbers like 082…; defaults to 27 (South Africa). |
 | `ALLOW_CODE_PREVIEW` | `true` shows codes on screen in production when no email/SMS service is set up. Demos only. |
+| `ALLOW_IN_MEMORY` | In production (`NODE_ENV=production`) the server refuses to start without Supabase settings and a 32+ character `JWT_SECRET`. `true` allows it anyway, for container smoke tests only. |
 | `GEOCODER` / `GEOCODER_URL` / `GEOCODER_COUNTRY` | Address lookups for kitchen and delivery addresses use OpenStreetMap (free, 1 lookup per second, cached). `GEOCODER=off` switches them off; `GEOCODER_URL` points at another Nominatim server; country defaults to `za`. |
 | `FIREBASE_API_KEY`, `FIREBASE_PROJECT_ID`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_APP_ID`, … | Google/Apple sign-in. Served to the browser from `/firebase-config.js`; without them those buttons are switched off. |
 | `SITE_ADDRESS`, `HTTP_PORT`, `HTTPS_PORT` | Caddy (Podman): the domain to serve over HTTPS, and the host ports. |

@@ -67,7 +67,7 @@ password hashes and personal details, so share this login only with people who n
 
 ## 4. Current ERD
 
-Generated from the live schema after migration 009. GitHub shows this diagram directly; DBeaver's diagram will match it.
+Generated from the live schema after migration 011. GitHub shows this diagram directly; DBeaver's diagram will match it.
 
 ```mermaid
 erDiagram
@@ -84,6 +84,7 @@ erDiagram
     users ||--o{ kitchen_partners : "user_id"
     kitchen_partners ||--o{ kitchens : "partner_id"
     menu_categories ||--o{ menu_items : "category_id"
+    kitchens ||--o{ menu_items : "kitchen_id (own products)"
     menu_items ||--o{ order_items : "menu_item_id"
     orders ||--o{ order_items : "order_id"
     users ||--o{ order_status_history : "actor_user_id"
@@ -185,6 +186,10 @@ erDiagram
         varchar status
         text banner_path
         timestamptz banner_updated_at
+        float8 latitude
+        float8 longitude
+        varchar location_label
+        numeric delivery_radius_km
         timestamptz created_at
         timestamptz updated_at
     }
@@ -206,6 +211,8 @@ erDiagram
         varchar recipe_ref
         bool is_published
         bool is_available
+        uuid kitchen_id FK
+        timestamptz archived_at
         timestamptz created_at
         timestamptz updated_at
     }
@@ -241,6 +248,8 @@ erDiagram
         varchar fulfilment_method
         varchar service_area
         varchar delivery_address
+        float8 delivery_latitude
+        float8 delivery_longitude
         varchar notes
         int subtotal_cents
         int delivery_fee_cents
