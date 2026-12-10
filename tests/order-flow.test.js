@@ -257,3 +257,45 @@ test('the kitchen manager creates a staff login that works straight away', async
   tokens.nomsa = signIn.data.accessToken;
   assert.equal((await call('/api/kitchens/mine', { as: 'nomsa' })).data.kitchens[0].id, kitchenId);
 });
+
+test('operations, drivers and auditors each have their own page', async () => {
+  const route = async (email) => (await call('/api/auth/login', { method: 'POST', body: { email, password: 'DemoPass123' } })).data.user.dashboardRoute;
+  assert.equal(await route('ops@jjk.demo'), '/Operations.html');
+  assert.equal(await route('driver@jjk.demo'), '/Driver.html');
+  assert.equal(await route('auditor@jjk.demo'), '/Auditor.html');
+  for (const [page, name] of [['/Operations.html', 'ops'], ['/Driver.html', 'driver'], ['/Auditor.html', 'auditor']]) {
+    const res = await fetch(base + page);
+    assert.equal(res.status, 200);
+    assert.match(await res.text(), new RegExp(`data-page="${name}"`));
+  }
+});
+
+test('quality problems are visible to operations and auditors only, and the audit log names who acted', async () => {
+  const { burger } = await menuIds();
+  const id = (await call('/api/orders', { method: 'POST', as: 'customer', body: { serviceArea: 'Soweto', fulfilmentMethod: 'COLLECTION', items: [{ menuItemId: burger.id, quantity: 1 }] } })).data.order.id;
+  await call(`/api/orders/${id}/payment`, { method: 'POST', as: 'customer', body: {} });
+  await call(`/api/orders/${id}/status`, { method: 'POST', as: 'manager', body: { status: 'ACCEPTED' } });
+  await call(`/api/orders/${id}/status`, { method: 'POST', as: 'staff', body: { status: 'PREPARING' } });
+  const failed = await call(`/api/orders/${id}/quality-checks`, { method: 'POST', as: 'staff', body: {
+    orderAccurate: true, packagingOk: false, foodQualityOk: true, exceptionNotes: 'Lid not sealed', correctiveAction: 'Repacked',
+  } });
+  assert.equal(failed.status, 200);
+
+  const seen = await call('/api/quality-exceptions', { as: 'auditor' });
+  assert.equal(seen.status, 200);
+  const row = seen.data.exceptions.find((x) => x.orderId === id);
+  assert.ok(row, 'failed check listed');
+  assert.equal(row.packagingOk, false);
+  assert.equal(row.resolved, false);
+  assert.equal((await call('/api/quality-exceptions', { as: 'ops' })).status, 200);
+  assert.equal((await call('/api/quality-exceptions', { as: 'staff' })).status, 403);
+  assert.equal((await call('/api/quality-exceptions', { as: 'driver' })).status, 403);
+  const auditorView = await call(`/api/orders/${id}`, { as: 'auditor' });
+  assert.equal(auditorView.data.order.customerPhone, null, 'auditors do not see customer contact details');
+
+  const logs = await call('/api/management/audit-logs?limit=50', { as: 'auditor' });
+  assert.equal(logs.status, 200);
+  const qc = logs.data.logs.find((l) => l.action === 'QUALITY_CHECK_FAILED');
+  assert.ok(qc && qc.actor && qc.actor.role === 'KITCHEN_STAFF', 'audit entries name the person and role');
+  assert.equal((await call('/api/management/audit-logs', { as: 'driver' })).status, 403);
+});

@@ -106,6 +106,3 @@
   .st-onoff { grid-column: 2; justify-self: start; }
 }
 
-/* Change password (My kitchen) */
-.st-password { max-width: 720px; }
-.st-password-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 12px; }

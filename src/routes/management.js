@@ -302,7 +302,12 @@ function createManagementRouter({ repo, requireRole, verifyCsrf, toUserDto, vali
   router.get('/audit-logs', auditReaders, wrap('Load audit log', async (req, res) => {
     const action = str(req.query.action, 64).toUpperCase();
     const logs = await repo.listAuditLogs({ action, limit: req.query.limit });
-    return res.json({ logs });
+    const actors = new Map();
+    for (const id of new Set(logs.map((l) => l.actorId).filter((id) => UUID_PATTERN.test(String(id))))) {
+      const u = await repo.findUserById(id);
+      if (u) actors.set(id, { name: u.fullName, email: u.email, role: u.role });
+    }
+    return res.json({ logs: logs.map((l) => ({ ...l, actor: actors.get(l.actorId) || null })) });
   }));
 
   return router;

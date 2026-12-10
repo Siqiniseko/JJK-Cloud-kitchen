@@ -112,15 +112,15 @@ const SESSION_COOKIE_NAME = 'jjk_session';
 const RESET_CODE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const RESET_MAX_ATTEMPTS = 5;
 
-// Customers have their own page; admins have the admin page; every other role uses the workspace at /app.
+// Every role has its own page (HTML + CSS + JS).
 const ROLE_DASHBOARD_ROUTES = Object.freeze({
-  CENTRAL_OPERATIONS_MANAGER: '/app',
+  CENTRAL_OPERATIONS_MANAGER: '/Operations.html',
   ADMIN: '/admin.html',
   KITCHEN_MANAGER: '/Kitchen.html',
   KITCHEN_STAFF: '/Staff.html',
   CUSTOMER: '/Customer.html',
-  FULFILMENT_OPERATOR: '/app',
-  VIEWER_AUDITOR: '/app',
+  FULFILMENT_OPERATOR: '/Driver.html',
+  VIEWER_AUDITOR: '/Auditor.html',
 });
 
 const revokedTokens = new Map(); // jti -> expiryMs
@@ -994,7 +994,19 @@ app.get(['/staff', '/staff/', '/staff.html', '/Staff.html'], (_req, res) => {
   res.sendFile(path.join(__dirname, 'Staff.html'));
 });
 
-// Role-aware workspace (fulfilment, operations, auditor).
+// Central operations (Operations.html + ops.js + ops.css), fulfilment operators (Driver.html + driver.js +
+// driver.css) and viewers/auditors (Auditor.html + auditor.js + auditor.css).
+app.get(['/operations', '/operations/', '/operations.html', '/Operations.html'], (_req, res) => {
+  res.sendFile(path.join(__dirname, 'Operations.html'));
+});
+app.get(['/driver', '/driver/', '/driver.html', '/Driver.html'], (_req, res) => {
+  res.sendFile(path.join(__dirname, 'Driver.html'));
+});
+app.get(['/auditor', '/auditor/', '/auditor.html', '/Auditor.html'], (_req, res) => {
+  res.sendFile(path.join(__dirname, 'Auditor.html'));
+});
+
+// Older shared workspace link; app.js sends each role on to its own page.
 app.get(['/app', '/app/'], (_req, res) => {
   res.sendFile(path.join(__dirname, 'app.html'));
 });

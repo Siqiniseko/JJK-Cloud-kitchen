@@ -59,3 +59,20 @@
 .ws-login dt { font-weight: 700; color: #4a5b54; }
 .ws-login dd { margin: 0; color: #183a2f; overflow-wrap: anywhere; }
 .ws-login dd.mono { font: 700 16px ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .04em; }
+
+/* Change password (My account on role pages) */
+.ws-password { max-width: 720px; }
+.ws-password-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 12px; }
+
+/* Audit log filters: search, action and a date range on one row where there is room */
+.ws-audit-filters { display: grid; grid-template-columns: minmax(200px, 2fr) minmax(160px, 1fr) auto auto; gap: 10px; align-items: end; }
+.ws-audit-filters .ws-field input, .ws-audit-filters .ws-field select { width: 100%; }
+@media (max-width: 760px) { .ws-audit-filters { grid-template-columns: 1fr 1fr; } }
+
+/* Menu categories (operations can rename or hide them) */
+.ws-cats { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 8px; }
+.ws-cat { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 10px; padding: 8px 12px; border-radius: 10px; background: hsl(40 35% 96%); border: 1px solid hsl(38 25% 88%); }
+.ws-cat > span:first-child { font-weight: 700; color: #183a2f; }
+.ws-cat .ui-muted { grid-column: 1; font-size: 12px; }
+.ws-cat-actions { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 6px; }
+.ws-cat.is-hidden { opacity: .7; border-style: dashed; }

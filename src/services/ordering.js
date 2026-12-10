@@ -347,7 +347,7 @@ function createOrderingService({ repo, validators }) {
     const f = ctx.fulfilment;
     const isKitchen = KITCHEN_ROLES.includes(user.role);
     const assignedToMe = f && f.operator_user_id === user.id;
-    const showContact = !isKitchen && (user.role !== 'FULFILMENT_OPERATOR' || assignedToMe || order.fulfilment_method === 'COLLECTION');
+    const showContact = !isKitchen && user.role !== 'VIEWER_AUDITOR' && (user.role !== 'FULFILMENT_OPERATOR' || assignedToMe || order.fulfilment_method === 'COLLECTION');
     const payment = ctx.payments ? ctx.payments[ctx.payments.length - 1] : null;
     return {
       id: order.id,
@@ -531,12 +531,14 @@ function createOrderingService({ repo, validators }) {
   async function assignDelivery(user, id, body) {
     requireUuid(id, 'Order');
     let operatorId;
+    let operatorName = user.fullName;
     if (user.role === 'FULFILMENT_OPERATOR') operatorId = user.id;
     else if (isOps(user)) {
       operatorId = str(body && body.operatorUserId, 64);
       requireUuid(operatorId, 'Operator');
       const op = await repo.findUserById(operatorId);
       if (!op || op.role !== 'FULFILMENT_OPERATOR' || !op.active) throw new AppError(400, 'Choose an active fulfilment operator.');
+      operatorName = op.fullName;
     } else throw new AppError(403, 'Your role cannot do this.');
 
     const order = await store.get('orders', { id });
@@ -546,7 +548,7 @@ function createOrderingService({ repo, validators }) {
     const match = isOps(user) ? { order_id: id } : { order_id: id, status: 'PENDING' };
     const [f] = await store.update('fulfilments', match, { operator_user_id: operatorId, status: 'ASSIGNED', assigned_at: new Date().toISOString() });
     if (!f) throw new AppError(409, 'Another operator has already claimed this delivery.');
-    await audit(user, 'DELIVERY_ASSIGNED', id, `${order.order_number} → operator ${operatorId}`);
+    await audit(user, 'DELIVERY_ASSIGNED', id, `${order.order_number} → ${operatorName}`);
     return getOrder(user, id);
   }
 
@@ -896,6 +898,33 @@ async function getKitchenBanner(kitchenId) {
     return { sales: rules.salesReport(orders, names), performance: rules.performanceReport(orders, names) };
   }
 
+  /** Failed quality checks across all kitchens, newest first, for operations and auditors. */
+  async function qualityExceptions(user) {
+    requireRoles(user, READ_ALL_ROLES);
+    const checks = (await store.list('quality_checks', { orderBy: 'created_at', ascending: false })).filter((q) => !q.passed).slice(0, 200);
+    if (!checks.length) return { exceptions: [] };
+    const orders = await store.list('orders', { in: { id: Array.from(new Set(checks.map((q) => q.order_id))) } });
+    const byId = new Map(orders.map((o) => [o.id, o]));
+    const names = await kitchenNames();
+    const people = new Map();
+    for (const id of new Set(checks.map((q) => q.checked_by).filter(Boolean))) {
+      const u = await repo.findUserById(id);
+      people.set(id, u ? u.fullName : 'Unknown');
+    }
+    const FIXED = ['QUALITY_CHECKED', 'READY_FOR_COLLECTION', 'OUT_FOR_DELIVERY', 'COMPLETED'];
+    return {
+      exceptions: checks.map((q) => {
+        const o = byId.get(q.order_id) || {};
+        return {
+          id: q.id, orderId: q.order_id, orderNumber: o.order_number || '—', kitchenName: names[o.kitchen_id] || 'Kitchen', orderStatus: o.status || null,
+          orderAccurate: q.order_accurate, packagingOk: q.packaging_ok, foodQualityOk: q.food_quality_ok,
+          exceptionNotes: q.exception_notes, correctiveAction: q.corrective_action, checkedBy: people.get(q.checked_by) || '—',
+          createdAt: q.created_at, resolved: FIXED.includes(o.status),
+        };
+      }),
+    };
+  }
+
   async function listOperators(user) {
     requireRoles(user, OPS_ROLES);
     const users = await repo.listUsers({ role: 'FULFILMENT_OPERATOR', status: 'active' });
@@ -907,7 +936,7 @@ async function getKitchenBanner(kitchenId) {
     createOrder, payOrder, getOrder, listOrders, transition, qualityCheck, assignDelivery, createStaffAccount,
     eligibleKitchensForOrder, reassign, addFeedback, listFeedback,
     myKitchens, updateKitchen, setItemAvailability, addStaff, removeStaff,
-    getProfile, updateProfile, dashboard, reports, listOperators,
+    getProfile, updateProfile, dashboard, reports, listOperators, qualityExceptions,
     setItemPhoto, removeItemPhoto, getItemPhoto, setKitchenBanner, removeKitchenBanner, getKitchenBanner,
   };
 }

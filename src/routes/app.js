@@ -101,6 +101,7 @@ function createAppRouter({ service, requireAuth, verifyCsrf }) {
   r.get('/reports', authed, ok((u, req) => service.reports(u, req.query)));
   r.get('/feedback', authed, ok(async (u) => ({ feedback: await service.listFeedback(u) })));
   r.get('/operators', authed, ok(async (u) => ({ operators: await service.listOperators(u) })));
+  r.get('/quality-exceptions', authed, ok((u) => service.qualityExceptions(u)));
 
   return r;
 }

@@ -1,0 +1,81 @@
+/* JJKhozatech Cloud Kitchen — Central Operations Manager page (Operations.html). Builds on ui.css and app.css. */
+
+.op-empty { padding: 18px 14px; text-align: center; color: #6b7a73; font-size: 14px; border: 1px dashed hsl(38 22% 80%); border-radius: 12px; }
+.op-link { font: 800 14px var(--app-font-serif); color: #183a2f; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; white-space: nowrap; }
+.op-link:focus-visible { outline: 3px solid hsl(154 22% 42% / .3); outline-offset: 2px; border-radius: 4px; }
+
+/* Order stages: one tap opens the matching orders */
+.op-stages { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 12px; }
+.op-stage { display: grid; gap: 2px; padding: 14px 16px; border-radius: 14px; background: #fffdf8; border: 1px solid hsl(38 25% 86%); border-top: 5px solid hsl(38 22% 80%); text-align: left; cursor: pointer; transition: box-shadow .15s, transform .15s; }
+.op-stage:hover { box-shadow: 0 6px 16px hsl(38 30% 30% / .12); transform: translateY(-1px); }
+.op-stage:focus-visible { outline: 3px solid hsl(154 22% 42% / .3); outline-offset: 2px; }
+.op-stage b { font: 800 30px var(--app-font-serif); color: #183a2f; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.op-stage span { font-size: 13px; font-weight: 600; color: #5c6b65; }
+.op-stage.is-accept { border-top-color: #e2a63b; }
+.op-stage.is-prep { border-top-color: #3b6fd1; }
+.op-stage.is-ready { border-top-color: #7a4fc9; }
+.op-stage.is-done { border-top-color: #2f7d5b; }
+.op-stage.is-exc { border-top-color: #c0392b; }
+.op-stage.is-hot { background: #fff6e4; }
+.op-stage.is-exc.is-hot { background: #fff1ee; }
+
+.op-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+
+/* Needs attention */
+.op-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.op-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 12px; border-radius: 10px; background: hsl(40 35% 96%); border-left: 4px solid hsl(38 22% 78%); font-size: 14px; }
+.op-list li > span:last-child { flex: 1 1 220px; color: #2a3a33; }
+.op-list li.is-hot { border-left-color: #c0392b; background: #fff1ee; }
+.op-list li.is-warn { border-left-color: #e2a63b; background: #fff8ea; }
+.op-list li.is-info { border-left-color: #3b6fd1; }
+
+/* Today */
+.op-today { display: grid; gap: 14px; }
+.op-today-figs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.op-today-figs div { display: grid; gap: 2px; }
+.op-today-figs b { font: 800 18px var(--app-font-serif); color: #183a2f; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.op-today-figs span { font-size: 12px; color: #6b7a73; }
+.op-mini { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.op-mini li { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px dashed hsl(38 22% 86%); }
+
+/* Kitchens right now */
+.op-kitchens { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 12px; }
+.op-kitchens > .op-empty { grid-column: 1 / -1; }
+.op-kitchen { display: grid; gap: 6px; padding: 12px 14px; border-radius: 12px; background: hsl(40 35% 96%); border: 1px solid hsl(38 25% 88%); }
+.op-kitchen.is-off { opacity: .7; }
+.op-kitchen-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.op-kitchen-top strong { font: 700 15px var(--app-font-serif); color: #183a2f; }
+.op-kitchen .ui-muted, .op-kitchen-meta { font-size: 12px; }
+.op-kitchen-meta { color: #3b4a44; }
+.op-load { height: 8px; border-radius: 999px; background: hsl(38 22% 88%); overflow: hidden; }
+.op-load span { display: block; height: 100%; border-radius: inherit; background: #2f7d5b; transition: width .3s; }
+.op-load.is-mid span { background: #e2a63b; }
+.op-load.is-high span { background: #c0392b; }
+
+/* Fulfilment */
+.op-drivers { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 16px; border-radius: 14px; background: #fffdf8; border: 1px solid hsl(38 25% 86%); font-size: 14px; }
+.op-drivers ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.op-drivers li { display: inline-flex; gap: 8px; align-items: center; padding: 4px 12px; border-radius: 999px; background: #d7eee2; color: #1d5b40; }
+.op-drivers li.is-busy { background: #dbeafe; color: #1e40af; }
+.op-drivers li b { font-size: 12px; }
+.op-lanes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 16px; align-items: start; }
+.op-lanes > .op-empty { grid-column: 1 / -1; }
+.op-lane { display: grid; gap: 10px; padding: 0 12px 12px; border-radius: 14px; background: hsl(40 35% 94%); border: 1px solid hsl(38 25% 88%); overflow: hidden; }
+.op-lane h2 { display: flex; justify-content: space-between; align-items: center; margin: 0 -12px; padding: 12px 16px; border-top: 4px solid #e2a63b; background: hsl(40 45% 90%); font: 700 13px var(--app-font-sans); letter-spacing: .08em; text-transform: uppercase; color: #3b4a44; }
+.op-lane.is-road h2 { border-top-color: #3b6fd1; background: hsl(214 60% 94%); }
+.op-lane.is-collect h2 { border-top-color: #7a4fc9; background: hsl(265 50% 95%); }
+.op-count { min-width: 28px; padding: 2px 8px; border-radius: 999px; background: #fffdf8; color: #183a2f; text-align: center; letter-spacing: 0; }
+.op-card { display: grid; gap: 8px; padding: 12px 14px; border-radius: 12px; background: #fffdf8; border: 1px solid hsl(38 25% 86%); }
+.op-card-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.op-card-meta, .op-hint { font-size: 13px; color: #5c6b65; }
+.op-assign { display: flex; gap: 8px; }
+.op-assign select { flex: 1 1 auto; min-width: 0; min-height: 38px; padding: 6px 10px; border: 1px solid hsl(38 22% 80%); border-radius: 9px; background: #fffdf8; font: 500 14px var(--app-font-sans); color: #183a2f; }
+
+@media (max-width: 900px) {
+  .op-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .op-stages { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .op-stage { padding: 10px 12px; }
+  .op-stage b { font-size: 24px; }
+}

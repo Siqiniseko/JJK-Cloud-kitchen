@@ -1,0 +1,29 @@
+/* JJKhozatech Cloud Kitchen — Viewer / Auditor page (Auditor.html). Builds on ui.css and app.css.
+ * A calm, report-style look; nothing on this page changes data. */
+
+.au-banner { padding: 10px 14px; border-radius: 10px; background: hsl(214 60% 95%); color: #1e3a8a; font-size: 14px; font-weight: 600; border-left: 4px solid #3b6fd1; }
+
+.au-stages { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 12px; }
+.au-stages .au-fig { padding: 14px 16px; border-radius: 14px; background: #fffdf8; border: 1px solid hsl(38 25% 86%); border-top: 5px solid hsl(38 22% 80%); }
+.au-fig { display: grid; gap: 2px; }
+.au-fig b { font: 800 26px var(--app-font-serif); color: #183a2f; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.au-fig span { font-size: 13px; font-weight: 600; color: #5c6b65; }
+.au-fig.is-accept { border-top-color: #e2a63b; }
+.au-fig.is-prep { border-top-color: #3b6fd1; }
+.au-fig.is-ready { border-top-color: #7a4fc9; }
+.au-fig.is-done { border-top-color: #2f7d5b; }
+.au-fig.is-exc { border-top-color: #c0392b; }
+.au-fig.is-exc b { color: #a33a27; }
+
+.au-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 18px; align-items: start; }
+.au-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px; }
+.au-row .au-fig b { font-size: 20px; }
+
+/* Shared screens on this page are read-only: hide controls that would only be refused by the server. */
+.is-read-only .ui-table input[type="checkbox"] { pointer-events: none; }
+
+@media (max-width: 640px) {
+  .au-stages { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .au-stages .au-fig { padding: 10px 12px; }
+  .au-fig b { font-size: 22px; }
+}

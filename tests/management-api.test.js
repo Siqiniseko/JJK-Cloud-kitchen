@@ -53,7 +53,7 @@ test.after(() => new Promise((resolve) => server.close(resolve)));
 test('ops manager bootstrapped from OPS_EMAIL lands on the workspace', async () => {
   const r = await call('/api/auth/login', { method: 'POST', body: { email: 'opsboss@test.local', password: 'OpsPass123' } });
   assert.equal(r.data.user.role, 'CENTRAL_OPERATIONS_MANAGER');
-  assert.equal(r.data.user.dashboardRoute, '/app');
+  assert.equal(r.data.user.dashboardRoute, '/Operations.html');
 });
 
 test('management API requires authentication and a management role', async () => {
