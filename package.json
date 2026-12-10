@@ -20,6 +20,7 @@
     "express": "^4.21.2",
     "firebase": "^13.4.0",
     "jsonwebtoken": "^9.0.3",
-    "multer": "^2.5.0"
+    "multer": "^2.5.0",
+    "nodemailer": "^7.0.13"
   }
 }

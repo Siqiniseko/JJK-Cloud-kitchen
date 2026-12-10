@@ -56,6 +56,8 @@ Copy `.env.example` to `.env`.
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Supabase connection. Leave empty to use the in-memory store. |
 | `JWT_SECRET` | At least 32 characters. If unset, a random one is used and sign-ins reset on restart. |
 | `OPS_EMAIL`, `OPS_PASSWORD`, `OPS_NAME`, `OPS_PHONE` | First operations manager, created on startup. Needed with Supabase so someone can approve kitchens. |
+| `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `MAIL_FROM_NAME` | Sends codes from a Gmail address (about 500 a day). The password is a Google *app password*, not the normal Gmail password. `MAIL_FROM_NAME` defaults to JJKhozatech. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | Any other mail server (used when Gmail and Resend are not set). |
 | `RESEND_API_KEY`, `MAIL_FROM` | Sends verification and password-reset codes by email (Resend). `MAIL_FROM` e.g. `JJKhozatech <no-reply@yourdomain.co.za>`. |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | Sends verification codes by SMS (Twilio). |
 | `SMS_DEFAULT_COUNTRY_CODE` | Country code for local numbers like 082…; defaults to 27 (South Africa). |

@@ -2,7 +2,10 @@
 /**
  * Sends one-time codes (account verification, password reset) by email or SMS.
  *
- *   Email: RESEND_API_KEY + MAIL_FROM            (https://resend.com)
+ *   Email, one of:
+ *     - Resend:  RESEND_API_KEY + MAIL_FROM                         (https://resend.com, needs your own domain)
+ *     - Gmail:   GMAIL_USER + GMAIL_APP_PASSWORD                    (a Gmail address with a Google app password)
+ *     - SMTP:    SMTP_HOST + SMTP_USER + SMTP_PASS (+ SMTP_PORT, MAIL_FROM)   (any other mail server)
  *   SMS:   TWILIO_ACCOUNT_SID + TWILIO_AUTH_TOKEN + TWILIO_FROM_NUMBER   (https://twilio.com)
  *
  * With no provider set up, codes cannot reach the person. Outside production the code is
@@ -12,8 +15,54 @@
 
 const DEFAULT_COUNTRY_CODE = String(process.env.SMS_DEFAULT_COUNTRY_CODE || '27').replace(/\D/g, '');
 
-function emailReady() {
+function resendReady() {
   return Boolean(process.env.RESEND_API_KEY && process.env.MAIL_FROM);
+}
+
+/** Gmail (GMAIL_USER + GMAIL_APP_PASSWORD) or any SMTP server (SMTP_HOST + SMTP_USER + SMTP_PASS). */
+function smtpSettings() {
+  const env = process.env;
+  if (env.GMAIL_USER && env.GMAIL_APP_PASSWORD) {
+    return {
+      host: 'smtp.gmail.com', port: 465, secure: true,
+      user: env.GMAIL_USER.trim(),
+      // Google shows app passwords in groups of four ("abcd efgh ijkl mnop"); spaces are not part of it.
+      pass: env.GMAIL_APP_PASSWORD.replace(/\s+/g, ''),
+      // Gmail always sends from the signed-in address, so only the display name can change.
+      from: `${(env.MAIL_FROM_NAME || 'JJKhozatech').replace(/[<>"]/g, '')} <${env.GMAIL_USER.trim()}>`,
+    };
+  }
+  if (env.SMTP_HOST && env.SMTP_USER && env.SMTP_PASS) {
+    const port = Number(env.SMTP_PORT) || 587;
+    return { host: env.SMTP_HOST, port, secure: port === 465, user: env.SMTP_USER, pass: env.SMTP_PASS, from: env.MAIL_FROM || env.SMTP_USER };
+  }
+  return null;
+}
+
+function emailReady() {
+  return resendReady() || Boolean(smtpSettings()) || Boolean(testTransport);
+}
+
+let transport = null;
+let transportKey = '';
+let testTransport = null;
+function mailTransport(settings) {
+  if (testTransport) return testTransport;
+  const key = `${settings.host}:${settings.port}:${settings.user}`;
+  if (!transport || transportKey !== key) {
+    const nodemailer = require('nodemailer');
+    transport = nodemailer.createTransport({
+      host: settings.host, port: settings.port, secure: settings.secure,
+      auth: { user: settings.user, pass: settings.pass },
+      connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 15000,
+    });
+    transportKey = key;
+  }
+  return transport;
+}
+/** Tests only: replace the mail server with an object that has sendMail(message). Pass null to undo. */
+function useTestTransport(fake) {
+  testTransport = fake;
 }
 function smsReady() {
   return Boolean(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM_NUMBER);
@@ -62,16 +111,35 @@ function notConfigured(channel) {
   return err;
 }
 
-async function sendEmail(to, purpose, code) {
+function emailBody(purpose, code) {
   const text = PURPOSE_TEXT[purpose] || PURPOSE_TEXT.verify;
+  return {
+    subject: text.subject,
+    text: `${text.line} ${code}.\n\nIt expires in 10 minutes. If you did not ask for this, you can ignore this email.`,
+    html: `<div style="font-family:Arial,sans-serif;font-size:15px;color:#1f2f29;line-height:1.5">`
+      + `<p>${text.line}</p>`
+      + `<p style="font-size:28px;font-weight:bold;letter-spacing:6px;margin:12px 0;color:#183a2f">${code}</p>`
+      + '<p>It expires in 10 minutes. If you did not ask for this, you can ignore this email.</p>'
+      + '<p style="color:#6b7a73;font-size:13px">JJKhozatech Cloud Kitchen</p></div>',
+  };
+}
+
+async function sendEmail(to, purpose, code) {
+  const body = emailBody(purpose, code);
+  const smtp = resendReady() ? null : smtpSettings();
+  if (smtp || testTransport) {
+    await mailTransport(smtp || {}).sendMail({ from: smtp ? smtp.from : 'JJKhozatech <test@localhost>', to, subject: body.subject, text: body.text, html: body.html });
+    return;
+  }
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       from: process.env.MAIL_FROM,
       to: [to],
-      subject: text.subject,
-      text: `${text.line} ${code}.\n\nIt expires in 10 minutes. If you did not ask for this, you can ignore this email.`,
+      subject: body.subject,
+      text: body.text,
+      html: body.html,
     }),
   });
   if (!res.ok) throw new Error(`Email provider answered ${res.status}.`);
@@ -118,4 +186,4 @@ async function sendCode({ channel, user, code, purpose = 'verify' }) {
   return { channel: 'email', sentTo: maskEmail(user.email), previewCode: code };
 }
 
-module.exports = { sendCode, channels, toE164, maskEmail, maskPhone, emailReady, smsReady };
+module.exports = { sendCode, channels, toE164, maskEmail, maskPhone, emailReady, smsReady, useTestTransport };

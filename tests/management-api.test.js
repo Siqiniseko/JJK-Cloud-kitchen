@@ -240,3 +240,46 @@ test('password reset codes are sent to the person, not shown, when a provider is
     process.env.NODE_ENV = prev;
   }
 });
+
+test('with an email service set up, the code is emailed and never shown on screen', async () => {
+  const notify = require('../src/services/notify');
+  const sent = [];
+  notify.useTestTransport({ sendMail: async (msg) => { sent.push(msg); } });
+  try {
+    const body = { fullName: 'Gugu Gmail', email: 'gugu@test.local', phoneNumber: '082 555 0303', password: 'Gmail12345', confirmPassword: 'Gmail12345', termsAccepted: true };
+    const reg = await call('/api/auth/register', { method: 'POST', body });
+    assert.equal(reg.status, 201);
+    assert.equal(reg.data.verification.previewCode, undefined, 'no code in the response');
+    assert.equal(reg.data.verification.sendError, undefined);
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].to, 'gugu@test.local');
+    assert.match(sent[0].subject, /Verify your JJKhozatech account/);
+    const code = sent[0].text.match(/\d{6}/)[0];
+    assert.match(sent[0].html, new RegExp(code));
+    const ok = await call('/api/auth/verification/confirm', { method: 'POST', body: { email: body.email, code } });
+    assert.equal(ok.status, 200);
+
+    const reset = await call('/api/auth/forgot-password', { method: 'POST', body: { email: body.email } });
+    assert.equal(reset.status, 200);
+    assert.equal(reset.data.previewCode, undefined);
+    assert.match(reset.data.message, /g\*+@test\.local/);
+    assert.match(sent[1].subject, /Reset your JJKhozatech password/);
+  } finally {
+    notify.useTestTransport(null);
+  }
+});
+
+test('Gmail settings switch email sending on, even in production', () => {
+  const notify = require('../src/services/notify');
+  const saved = { NODE_ENV: process.env.NODE_ENV, GMAIL_USER: process.env.GMAIL_USER, GMAIL_APP_PASSWORD: process.env.GMAIL_APP_PASSWORD };
+  process.env.NODE_ENV = 'production';
+  try {
+    assert.equal(notify.channels().email, false);
+    process.env.GMAIL_USER = 'jjk.kitchen@gmail.com';
+    process.env.GMAIL_APP_PASSWORD = 'abcd efgh ijkl mnop';
+    assert.equal(notify.emailReady(), true);
+    assert.deepEqual(notify.channels(), { email: true, sms: false });
+  } finally {
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+});
