@@ -563,7 +563,7 @@
   }
 
   function showLogin(k, staff, password) {
-    var signIn = location.origin + '/';
+    var signIn = location.origin + '/index.html';
     var lines = ['JJKhozatech kitchen staff login (' + k.name + ')', 'Sign in at: ' + signIn, 'Email: ' + staff.email, 'Password: ' + password, 'Please change your password after you sign in (My kitchen → Change password).'];
     $('[data-drawer-body]').replaceChildren(
       el('h2', { text: 'Login created', attrs: { id: 'drawer-title' } }),
@@ -1149,7 +1149,7 @@
         var thisPage = document.body.getAttribute('data-page') || 'app';
         var myPage = d.user.role === 'CUSTOMER' ? (d.user.partnerApplication ? 'kitchen' : 'customer') : ROLE_PAGE[d.user.role] || 'app';
         if (thisPage !== myPage) {
-          var route = PAGE_URL[myPage] || (d.user.dashboardRoute && !/^\/app/.test(d.user.dashboardRoute) ? d.user.dashboardRoute : '/');
+          var route = PAGE_URL[myPage] || (d.user.dashboardRoute && !/^\/app/.test(d.user.dashboardRoute) ? d.user.dashboardRoute : '/index.html');
           gate('Opening your page…');
           $('[data-gate-link]').hidden = true;
           location.replace(route + location.hash);

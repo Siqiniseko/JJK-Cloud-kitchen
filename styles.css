@@ -532,3 +532,8 @@ button, input { font: inherit; letter-spacing: inherit; color: inherit; backgrou
 .verify-link:disabled { color: #7d8a84; text-decoration: none; cursor: default; }
 .verify-link[hidden] { display: none; }
 .verify-link:focus-visible { outline: 3px solid hsl(154 22% 42% / .3); outline-offset: 2px; border-radius: 4px; }
+
+/* The brand on the log in / sign up pages links back to the landing page */
+a.brand-lockup { color: inherit; text-decoration: none; border-radius: 10px; }
+a.brand-lockup:hover .brand-name { opacity: .85; }
+a.brand-lockup:focus-visible { outline: 3px solid hsl(154 22% 42% / .35); outline-offset: 4px; }

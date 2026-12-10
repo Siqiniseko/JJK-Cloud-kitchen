@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>JJKhozatech | Many kitchens, one good place to order</title>
+    <meta name="description" content="Order from approved local kitchens near you, collect or get it delivered, and follow your order from the kitchen to your door.">
+    <meta property="og:title" content="JJKhozatech | Many kitchens, one good place to order">
+    <meta property="og:description" content="Order from approved local kitchens near you, collect or get it delivered, and follow your order from the kitchen to your door.">
+    <meta property="og:type" content="website">
+    <meta property="og:image" content="/assets/landing-hero-1600.jpg">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="theme-color" content="#183a2f">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="preload" as="image" href="/assets/landing-hero-1600.jpg" imagesrcset="/assets/landing-hero-900.jpg 900w, /assets/landing-hero-1600.jpg 1600w" imagesizes="100vw">
+    <link rel="stylesheet" href="home.css">
+    <script src="home.js" defer></script>
+  </head>
+  <!-- Landing page (home.html, home.css, home.js): what JJKhozatech is, live kitchens by area,
+       how ordering works, joining as a kitchen, and short answers. Served at "/". -->
+  <body id="top">
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="site-header" data-header>
+      <div class="wrap site-header__inner">
+        <a class="brand" href="#top" aria-label="JJKhozatech home">
+          <span class="brand__mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="18" height="18"><path d="m16 2-2.3 2.3a3 3 0 0 0 0 4.2l1.8 1.8a3 3 0 0 0 4.2 0L22 8"/><path d="M15 15 3.3 3.3a4.2 4.2 0 0 0 0 6l7.3 7.3c.7.7 2 .7 2.8 0L15 15Zm0 0 7 7"/><path d="m2.1 21.8 6.4-6.3"/><path d="m19 5-7 7"/></svg></span>
+          <span class="brand__name">JJKhoza<span>tech</span></span>
+          <span class="brand__tag">Cloud kitchen</span>
+        </a>
+
+        <nav class="site-nav" id="site-nav" aria-label="Main" data-nav>
+          <a href="#kitchens">Kitchens near you</a>
+          <a href="#how-it-works">How it works</a>
+          <a href="#for-kitchens">For kitchens</a>
+          <a href="#questions">Questions</a>
+          <span class="site-nav__mobile-actions">
+            <a class="btn btn--ghost-light" href="/index.html" data-signed-out>Log in</a>
+            <a class="btn btn--sun" href="/signup.html" data-signed-out>Order food</a>
+            <a class="btn btn--sun" href="/index.html" data-signed-in hidden>Open my account</a>
+          </span>
+        </nav>
+
+        <div class="site-header__actions">
+          <a class="btn btn--ghost-light" href="/index.html" data-signed-out>Log in</a>
+          <a class="btn btn--sun" href="/signup.html" data-signed-out>Order food</a>
+          <a class="btn btn--sun" href="/index.html" data-signed-in hidden><span data-account-label>Open my account</span></a>
+          <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Open menu" data-menu-toggle>
+            <svg class="icon-open" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+            <svg class="icon-close" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main id="main">
+      <!-- 1. Hero -->
+      <section class="hero" aria-labelledby="hero-title">
+        <img class="hero__image" src="/assets/landing-hero-1600.jpg" srcset="/assets/landing-hero-900.jpg 900w, /assets/landing-hero-1600.jpg 1600w" sizes="100vw" alt="Grilled chicken with roast potatoes and a fresh tomato and cucumber salad" width="1600" height="900">
+        <div class="hero__wash" aria-hidden="true"></div>
+        <div class="wrap hero__inner">
+          <p class="eyebrow eyebrow--light"><span class="eyebrow__rule" aria-hidden="true"></span>Good food, close to home</p>
+          <h1 id="hero-title">Many kitchens.<br><span>One good place</span><br>to order.</h1>
+          <p class="hero__intro">Order from approved local kitchens in your area. Collect it yourself or get it delivered, and follow your order from the kitchen to your door.</p>
+          <div class="hero__actions">
+            <a class="btn btn--sun btn--lg" href="/signup.html" data-signed-out>Create a free account <svg class="arrow" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
+            <a class="btn btn--sun btn--lg" href="/index.html" data-signed-in hidden>Open my account <svg class="arrow" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></a>
+            <a class="text-link text-link--light" href="#kitchens">See who's cooking near you</a>
+          </div>
+          <ul class="hero__facts" aria-label="Why JJKhozatech">
+            <li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Every kitchen is reviewed before it joins</li>
+            <li><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Every order is quality-checked before it leaves</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- 2. At a glance -->
+      <section class="strip" aria-label="JJKhozatech at a glance">
+        <div class="wrap strip__inner">
+          <p><strong>One brand,</strong> many local kitchens</p>
+          <p><strong>Collect</strong> or get it <strong>delivered</strong></p>
+          <p><strong>Follow</strong> every order live</p>
+          <p><strong>Quality-checked</strong> before handover</p>
+        </div>
+      </section>
+
+      <!-- 3. Live: kitchens and dishes by area -->
+      <section class="section" id="kitchens" aria-labelledby="kitchens-title">
+        <div class="wrap">
+          <div class="section-head">
+            <div>
+              <p class="eyebrow">Who's cooking near you</p>
+              <h2 id="kitchens-title">Pick your area to see<br class="br-wide"> kitchens and dishes.</h2>
+            </div>
+            <div class="area-picker">
+              <label for="area">Your area</label>
+              <select id="area" data-area disabled>
+                <option>Loading areas…</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="live" data-live aria-live="polite">
+            <p class="live__empty">Loading what's cooking…</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. How it works -->
+      <section class="section section--green" id="how-it-works" aria-labelledby="how-title">
+        <div class="wrap how">
+          <div class="how__intro">
+            <p class="eyebrow eyebrow--light">How it works</p>
+            <h2 id="how-title">Good food.<br><span>Three easy steps.</span></h2>
+            <p>No app to download. It all works in your browser, on your phone or your computer.</p>
+            <a class="btn btn--sun btn--lg" href="/signup.html" data-signed-out>Get started</a>
+          </div>
+          <ol class="steps">
+            <li class="step">
+              <span class="step__num" aria-hidden="true">1</span>
+              <div>
+                <h3>Create your account</h3>
+                <p>Sign up with your name, email and phone. We email you a 6-digit code to confirm it is really you.</p>
+              </div>
+            </li>
+            <li class="step">
+              <span class="step__num" aria-hidden="true">2</span>
+              <div>
+                <h3>Choose your area and dishes</h3>
+                <p>See the kitchens cooking near you, add what you like, then pick <strong>collect</strong> or <strong>delivery</strong>.</p>
+              </div>
+            </li>
+            <li class="step">
+              <span class="step__num" aria-hidden="true">3</span>
+              <div>
+                <h3>Follow it to your door</h3>
+                <p>Watch every step: accepted, cooking, quality-checked, ready or on the way. Then tell us how it was.</p>
+              </div>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <!-- 5. Order journey -->
+      <section class="section" aria-labelledby="journey-title">
+        <div class="wrap">
+          <div class="section-head section-head--center">
+            <div>
+              <p class="eyebrow">You always know where your food is</p>
+              <h2 id="journey-title">From the kitchen to you.</h2>
+            </div>
+          </div>
+          <ol class="journey" aria-label="Order steps">
+            <li><span class="journey__dot"></span><strong>Paid</strong><span>Your order is in</span></li>
+            <li><span class="journey__dot"></span><strong>Accepted</strong><span>A kitchen takes it</span></li>
+            <li><span class="journey__dot"></span><strong>Cooking</strong><span>Made fresh for you</span></li>
+            <li><span class="journey__dot"></span><strong>Checked</strong><span>Right order, well packed</span></li>
+            <li><span class="journey__dot"></span><strong>Ready / on the way</strong><span>Collect it or a driver brings it</span></li>
+            <li><span class="journey__dot"></span><strong>Enjoy</strong><span>Handed over to you</span></li>
+          </ol>
+        </div>
+      </section>
+
+      <!-- 6. For kitchens -->
+      <section class="section section--paper" id="for-kitchens" aria-labelledby="partner-title">
+        <div class="wrap partner">
+          <div class="partner__copy">
+            <p class="eyebrow">For kitchen owners</p>
+            <h2 id="partner-title">Cook for your neighbourhood.<br>We bring the orders.</h2>
+            <p>Join JJKhozatech as a kitchen partner. You cook; we give you the orders, the menu, the drivers and the tools to run it all from one screen.</p>
+            <a class="btn btn--green btn--lg" href="/signup.html?type=partner">Apply as a kitchen</a>
+          </div>
+          <ol class="partner__steps">
+            <li><strong>Apply online</strong><span>Your details, kitchen name and area, and 7 documents: ID, CIPC, proof of address, bank letter, certificate of acceptability, your menu and a banner photo.</span></li>
+            <li><strong>We review it</strong><span>Our operations team checks every document. You can follow your application and see any feedback.</span></li>
+            <li><strong>Go live</strong><span>Once approved, set your hours and dishes, add photos and create logins for your staff.</span></li>
+          </ol>
+        </div>
+      </section>
+
+      <!-- 7. Questions -->
+      <section class="section" id="questions" aria-labelledby="faq-title">
+        <div class="wrap faq">
+          <div>
+            <p class="eyebrow">Good to know</p>
+            <h2 id="faq-title">Questions,<br>answered.</h2>
+          </div>
+          <div class="faq__list">
+            <details>
+              <summary>Which areas do you cover?</summary>
+              <p data-faq-areas>We are growing area by area. Pick your area under <a href="#kitchens">Kitchens near you</a> to see who is cooking there.</p>
+            </details>
+            <details>
+              <summary>Can I collect my order instead of getting it delivered?</summary>
+              <p>Yes. When you order you choose <strong>collect</strong> (pick it up at the kitchen) or <strong>delivery</strong> (a driver brings it to your address). Delivery has a small fee, shown before you pay.</p>
+            </details>
+            <details>
+              <summary>How do I know where my order is?</summary>
+              <p>Open <strong>My orders</strong> after you log in. Each order shows its current step and updates by itself, from accepted to handed over.</p>
+            </details>
+            <details>
+              <summary>Why do I need to confirm my email?</summary>
+              <p>It keeps your account safe and makes sure updates and password resets reach you. It only takes one 6-digit code when you sign up.</p>
+            </details>
+            <details>
+              <summary>I work at a kitchen. How do I log in?</summary>
+              <p>Your kitchen manager creates your login for you. Use the email and starting password they give you on the <a href="/index.html">log in</a> page, then change the password to one only you know.</p>
+            </details>
+            <details>
+              <summary>Something was wrong with my order. What now?</summary>
+              <p>Rate the order in <strong>My orders</strong> and tell us what happened. Complaints go straight to our operations team.</p>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <!-- 8. Closing -->
+      <section class="closing" aria-labelledby="closing-title">
+        <div class="wrap closing__inner">
+          <h2 id="closing-title">Hungry? Your next favourite<br>meal is close by.</h2>
+          <div class="closing__actions">
+            <a class="btn btn--sun btn--lg" href="/signup.html" data-signed-out>Create a free account</a>
+            <a class="btn btn--ghost-light btn--lg" href="/index.html" data-signed-out>I already have an account</a>
+            <a class="btn btn--sun btn--lg" href="/index.html" data-signed-in hidden>Open my account</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="wrap footer__inner">
+        <a class="brand brand--footer" href="#top" aria-label="Back to top">
+          <span class="brand__mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="18" height="18"><path d="m16 2-2.3 2.3a3 3 0 0 0 0 4.2l1.8 1.8a3 3 0 0 0 4.2 0L22 8"/><path d="M15 15 3.3 3.3a4.2 4.2 0 0 0 0 6l7.3 7.3c.7.7 2 .7 2.8 0L15 15Zm0 0 7 7"/><path d="m2.1 21.8 6.4-6.3"/><path d="m19 5-7 7"/></svg></span>
+          <span class="brand__name">JJKhoza<span>tech</span></span>
+        </a>
+        <nav class="footer__links" aria-label="Footer">
+          <a href="/index.html">Log in</a>
+          <a href="/signup.html">Create account</a>
+          <a href="/signup.html?type=partner">Apply as a kitchen</a>
+          <a href="#questions">Questions</a>
+        </nav>
+        <p class="footer__note">One brand. Many kitchens. One place to order. © <span data-year>2026</span> JJKhozatech</p>
+      </div>
+    </footer>
+  </body>
+</html>

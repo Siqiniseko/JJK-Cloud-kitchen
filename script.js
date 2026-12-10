@@ -487,6 +487,13 @@
   }
 
   if (roleRadios.length > 0) {
+    try {
+      if (new URLSearchParams(window.location.search).get('type') === 'partner') {
+        roleRadios.forEach(function (radio) { radio.checked = radio.value === 'kitchen_partner'; });
+      }
+    } catch {
+      // Older browsers: keep the default (customer)
+    }
     roleRadios.forEach(function (radio) {
       radio.addEventListener('change', function () {
         if (notice && notice.classList.contains('is-error')) hideNotice();

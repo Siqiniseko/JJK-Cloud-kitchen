@@ -1164,7 +1164,10 @@ app.use((req, res, next) => {
     req.path.startsWith('/supabase/') ||
     req.path.startsWith('/tests/') ||
     req.path === '/tests' ||
-    req.path === '/supabase'
+    req.path === '/supabase' ||
+    // Deployment files, guides and scripts are for the team, not the website.
+    /^\/(deploy|docs|scripts)(\/|$)/.test(req.path) ||
+    /^\/(Dockerfile|README\.md|AGENTS\.md|bun\.lock|bunfig\.toml)$/i.test(req.path)
   ) {
     return res.status(404).send('Not found');
   }
@@ -1196,9 +1199,16 @@ app.get('/auth.bundle.js', (_req, res) => {
   res.sendFile(path.join(__dirname, 'dist', 'auth.bundle.js'));
 });
 
-app.use(express.static(__dirname, { dotfiles: 'ignore' }));
+// index: false so "/" reaches the landing page route below instead of index.html.
+app.use(express.static(__dirname, { dotfiles: 'ignore', index: false }));
 
-app.get(['/', '/signin.html'], (_req, res) => {
+// Landing page: what JJKhozatech is, kitchens near you, how it works, joining as a kitchen.
+app.get(['/', '/home', '/home.html'], (_req, res) => {
+  res.sendFile(path.join(__dirname, 'home.html'));
+});
+
+// Log in page (index.html). /login and /signin.html are friendly links to it.
+app.get(['/login', '/signin.html'], (_req, res) => {
   res.sendFile(path.join(__dirname, 'index.html'));
 });
 
