@@ -72,6 +72,10 @@ podman compose -f deploy/compose.yaml --env-file .env up -d --build
 Add these under Settings → Environments → **staging**. Secrets are encrypted and hidden in logs; variables are
 for values that are not sensitive. Nothing here is ever written into the repo.
 
+No admin rights? Collaborators can add the same names under Settings → Secrets and variables → **Actions**
+(repository secrets and variables). The deploy reads those too; a value in the **staging** environment wins if both exist.
+Registering the runner and creating the environment still need a repository or organisation admin.
+
 **Secrets**
 
 | Name | Required | Value |
