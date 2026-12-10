@@ -89,6 +89,7 @@ function createAppRouter({ service, requireAuth, verifyCsrf }) {
   r.put('/kitchens/:id/banner', mutate, receivePhoto, ok((u, req) => service.setKitchenBanner(u, req.params.id, req.file)));
   r.delete('/kitchens/:id/banner', mutate, ok((u, req) => service.removeKitchenBanner(u, req.params.id)));
   r.post('/kitchens/:id/staff', mutate, ok((u, req) => service.addStaff(u, req.params.id, req.body)));
+  r.post('/kitchens/:id/staff-accounts', mutate, ok((u, req) => service.createStaffAccount(u, req.params.id, req.body), 201));
   r.delete('/kitchens/:id/staff/:userId', mutate, ok((u, req) => service.removeStaff(u, req.params.id, req.params.userId)));
 
   // Customer profile (contact and delivery details)

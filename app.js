@@ -471,17 +471,96 @@
               return api('/api/kitchens/' + k.id + '/staff/' + s.id, { method: 'DELETE' }).then(function () { toast('Staff member removed.'); refreshView(); }).catch(fail);
             }, 'is-danger') : null]);
           })) : el('p', { className: 'ui-muted', text: 'No staff assigned.' }),
-          k.canManage ? field('Add Kitchen Staff by email', staffEmail) : null,
-          k.canManage ? btn('Add staff', function () {
-            if (!staffEmail.value.trim()) { staffEmail.focus(); return toast('Enter the staff member\'s email.', true); }
-            return api('/api/kitchens/' + k.id + '/staff', { method: 'POST', body: { email: staffEmail.value.trim() } }).then(function () { toast('Staff member added.'); refreshView(); }).catch(fail);
-          }) : null,
+          k.canManage ? btn('Create staff login', function () { openCreateStaff(k); }, 'is-primary') : null,
+          k.canManage ? el('details', { className: 'ws-more' }, [
+            el('summary', { text: 'Add existing staff' }),
+            el('p', { className: 'ui-muted', text: 'For someone who already has a Kitchen Staff login, for example from another kitchen.' }),
+            field('Their email', staffEmail),
+            btn('Add staff', function () {
+              if (!staffEmail.value.trim()) { staffEmail.focus(); return toast('Enter the staff member\'s email.', true); }
+              return api('/api/kitchens/' + k.id + '/staff', { method: 'POST', body: { email: staffEmail.value.trim() } }).then(function () { toast('Staff member added.'); refreshView(); }).catch(fail);
+            }),
+          ]) : null,
         ].filter(Boolean)),
       ]),
       VIEWS.dishes
         ? el('div', { className: 'ws-panel ws-dishes-link' }, [el('strong', { text: 'Menu & photos' }), el('p', { className: 'ui-muted', text: 'Turn dishes on or off and add food photos on the Menu & photos page.' }), btn('Open Menu & photos', function () { show('dishes'); })])
         : el('div', { className: 'ws-panel' }, [el('strong', { text: 'Menu readiness' }), el('p', { className: 'ui-muted', text: 'Untick items this kitchen cannot make right now. Orders needing them go to another kitchen.' }), availability]),
     ]);
+  }
+
+  // The kitchen creates its own staff logins. The starting password is shown once so the manager can pass it on.
+  function makePassword() {
+    var letters = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ', digits = '23456789', all = letters + digits;
+    var r = new Uint32Array(10);
+    crypto.getRandomValues(r);
+    var out = Array.prototype.map.call(r, function (n) { return all[n % all.length]; });
+    out[r[0] % 10] = digits[r[1] % digits.length]; // always at least one number…
+    out[(r[0] % 10 + 5) % 10] = letters[r[2] % letters.length]; // …and one letter
+    return out.join('');
+  }
+
+  function openCreateStaff(k) {
+    var name = input({ maxlength: '80', autocomplete: 'off' });
+    var email = input({ type: 'email', maxlength: '254', autocomplete: 'off' });
+    var phone = input({ type: 'tel', maxlength: '25', autocomplete: 'off', placeholder: 'e.g. 082 123 4567' });
+    var pw = input({ type: 'text', minlength: '8', maxlength: '128', autocomplete: 'new-password', spellcheck: 'false' });
+    pw.value = makePassword();
+    var inputs = { fullName: name, email: email, phoneNumber: phone, password: pw };
+    var errors = {};
+    Object.keys(inputs).forEach(function (key) { errors[key] = el('span', { className: 'ws-field-error', attrs: { hidden: '' } }); });
+    function row(label, key, extra) { return el('label', { className: 'ws-field' }, [label, extra ? el('span', { className: 'ws-inline' }, [inputs[key], extra]) : inputs[key], errors[key]]); }
+    state.drawerOrderId = null;
+    var body = $('[data-drawer-body]');
+    body.replaceChildren(
+      el('h2', { text: 'Create staff login', attrs: { id: 'drawer-title' } }),
+      el('p', { className: 'ui-muted', text: 'For ' + k.name + '. The staff member signs in with this email and password, then changes the password on their page.' }),
+      row('Full name', 'fullName'), row('Email (they sign in with this)', 'email'), row('Phone', 'phoneNumber'),
+      row('Starting password', 'password', btn('New', function () { pw.value = makePassword(); })),
+      el('p', { className: 'ws-fine', text: 'At least 8 characters with a letter and a number.' }),
+      btn('Create login', function () {
+        Object.keys(errors).forEach(function (key) { errors[key].hidden = true; inputs[key].removeAttribute('aria-invalid'); });
+        var sent = { fullName: name.value.trim(), email: email.value.trim(), phoneNumber: phone.value.trim(), password: pw.value };
+        return api('/api/kitchens/' + k.id + '/staff-accounts', { method: 'POST', body: sent }).then(function (d) {
+          refreshView();
+          showLogin(k, d.staff, sent.password);
+        }).catch(function (e) {
+          var first = null;
+          Object.keys(e.fieldErrors || {}).forEach(function (key) {
+            if (!errors[key] || !e.fieldErrors[key]) return;
+            errors[key].textContent = e.fieldErrors[key]; errors[key].hidden = false;
+            inputs[key].setAttribute('aria-invalid', 'true');
+            first = first || inputs[key];
+          });
+          if (first) first.focus();
+          toast(e.message, true);
+        });
+      }, 'is-primary')
+    );
+    $('[data-drawer]').hidden = false;
+    name.focus();
+  }
+
+  function showLogin(k, staff, password) {
+    var signIn = location.origin + '/';
+    var lines = ['JJKhozatech kitchen staff login (' + k.name + ')', 'Sign in at: ' + signIn, 'Email: ' + staff.email, 'Password: ' + password, 'Please change your password after you sign in (My kitchen → Change password).'];
+    $('[data-drawer-body]').replaceChildren(
+      el('h2', { text: 'Login created', attrs: { id: 'drawer-title' } }),
+      el('p', { text: staff.fullName + ' can now sign in and is on the ' + k.name + ' team.' }),
+      el('dl', { className: 'ws-login' }, [
+        el('dt', { text: 'Sign in at' }), el('dd', { text: signIn }),
+        el('dt', { text: 'Email' }), el('dd', { text: staff.email }),
+        el('dt', { text: 'Password' }), el('dd', { className: 'mono', text: password }),
+      ]),
+      el('p', { className: 'ui-note', text: 'Share these details with ' + staff.fullName.split(' ')[0] + ' in person or privately. The password is not shown again.' }),
+      el('div', { className: 'ui-actions' }, [
+        btn('Copy login details', function () {
+          if (!navigator.clipboard) return toast('Copying is not available here. Write the details down instead.', true);
+          return navigator.clipboard.writeText(lines.join('\n')).then(function () { toast('Login details copied.'); }, function () { toast('Could not copy. Write the details down instead.', true); });
+        }, 'is-primary'),
+        btn('Done', function () { closeDrawer(); }),
+      ])
+    );
   }
 
   // ------------------------------------------------------------------ fulfilment
@@ -789,11 +868,13 @@
       var name = input({ maxlength: '80' });
       var email = input({ type: 'email', maxlength: '254' });
       var phone = input({ maxlength: '25' });
-      var role = select(meta.roles.filter(function (r) { return r !== 'CUSTOMER'; }).map(function (r) { return [r, humanize(r)]; }), 'KITCHEN_STAFF');
+      // Kitchen Staff logins are created by their kitchen (kitchen card → Staff), so they are not offered here.
+      var role = select(meta.roles.filter(function (r) { return r !== 'CUSTOMER' && r !== 'KITCHEN_STAFF'; }).map(function (r) { return [r, humanize(r)]; }), 'KITCHEN_MANAGER');
       var pw = input({ type: 'password', minlength: '8', maxlength: '128', autocomplete: 'new-password' });
       state.drawerOrderId = null;
       $('[data-drawer-body]').replaceChildren(
-        el('h2', { text: 'Add staff user', attrs: { id: 'drawer-title' } }),
+        el('h2', { text: 'Add user', attrs: { id: 'drawer-title' } }),
+        el('p', { className: 'ui-muted', text: 'Kitchen Staff logins are created by their kitchen manager on the kitchen page.' }),
         field('Full name', name), field('Email', email), field('Phone', phone), field('Role', role), field('Temporary password', pw),
         btn('Create user', function () {
           return api('/api/management/users', { method: 'POST', body: { fullName: name.value, email: email.value, phoneNumber: phone.value, role: role.value, password: pw.value } })

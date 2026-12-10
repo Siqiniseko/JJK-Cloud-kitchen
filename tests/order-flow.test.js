@@ -232,3 +232,28 @@ test('each kitchen role lands on its own page', async () => {
   assert.equal(page.status, 200);
   assert.match(await page.text(), /data-page="staff"/);
 });
+
+test('the kitchen manager creates a staff login that works straight away', async () => {
+  const kitchenId = (await call('/api/kitchens/mine', { as: 'manager' })).data.kitchens[0].id;
+  const url = `/api/kitchens/${kitchenId}/staff-accounts`;
+  const body = { fullName: 'Nomsa Dlamini', email: 'nomsa@test.local', phoneNumber: '0821234567', password: 'Start1234' };
+
+  assert.equal((await call(url, { method: 'POST', as: 'staff', body })).status, 403, 'staff cannot create logins');
+  const weak = await call(url, { method: 'POST', as: 'manager', body: { ...body, password: 'short' } });
+  assert.equal(weak.status, 400);
+  assert.ok(weak.data.fieldErrors.password);
+
+  const created = await call(url, { method: 'POST', as: 'manager', body });
+  assert.equal(created.status, 201, JSON.stringify(created.data));
+  assert.equal((await call(url, { method: 'POST', as: 'manager', body })).status, 409, 'one account per email');
+
+  const kitchen = (await call('/api/kitchens/mine', { as: 'manager' })).data.kitchens[0];
+  assert.ok(kitchen.staff.some((s) => s.email === 'nomsa@test.local'), 'linked to the kitchen');
+
+  const signIn = await call('/api/auth/login', { method: 'POST', body: { email: 'nomsa@test.local', password: 'Start1234' } });
+  assert.equal(signIn.status, 200);
+  assert.equal(signIn.data.user.role, 'KITCHEN_STAFF');
+  assert.equal(signIn.data.user.dashboardRoute, '/Staff.html');
+  tokens.nomsa = signIn.data.accessToken;
+  assert.equal((await call('/api/kitchens/mine', { as: 'nomsa' })).data.kitchens[0].id, kitchenId);
+});

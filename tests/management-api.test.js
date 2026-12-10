@@ -102,10 +102,14 @@ test('rejecting an application requires a reason', async () => {
   assert.equal((await call(`/api/management/partners/${partnerId}/status`, { method: 'PATCH', token, body: { status: 'CLOSED', notes: 'CoA expired' } })).status, 200);
 });
 
-test('ops manage users: create staff, change role, deactivate (revokes session)', async () => {
+test('ops manage users: create a user, change role, deactivate (revokes session)', async () => {
   const token = await opsLogin();
-  const created = await call('/api/management/users', { method: 'POST', token, body: {
+  const staffAttempt = await call('/api/management/users', { method: 'POST', token, body: {
     fullName: 'Sipho Staff', email: 'sipho@test.local', phoneNumber: '0833334444', role: 'KITCHEN_STAFF', password: 'Staff1234',
+  } });
+  assert.equal(staffAttempt.status, 400, 'kitchen staff logins are created by their kitchen');
+  const created = await call('/api/management/users', { method: 'POST', token, body: {
+    fullName: 'Sipho Staff', email: 'sipho@test.local', phoneNumber: '0833334444', role: 'VIEWER_AUDITOR', password: 'Staff1234',
   } });
   assert.equal(created.status, 201, JSON.stringify(created.data));
   const id = created.data.user.id;

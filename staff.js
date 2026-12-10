@@ -273,7 +273,7 @@
   // ------------------------------------------------------------------ My kitchen (read-only)
   function viewKitchen(main) {
     var body = el('div', { className: 'ws-stack' }, [empty('Loading your kitchen…')]);
-    main.replaceChildren(header('KITCHEN STAFF', 'My kitchen', 'Where you work, opening hours and your team.'), body);
+    main.replaceChildren(header('KITCHEN STAFF', 'My kitchen', 'Where you work, opening hours, your team and your password.'), body, passwordCard());
     return reloadWith(main, function (quiet) {
       return api('/api/kitchens/mine').then(function (d) {
         if (!d.kitchens.length) { body.replaceChildren(empty('You are not linked to a kitchen yet. Ask your kitchen manager to add you.')); return; }
@@ -300,6 +300,32 @@
         }));
       }).catch(quiet ? function () {} : function (e) { body.replaceChildren(empty(e.message)); });
     });
+  }
+
+  // Staff logins are created by the kitchen manager with a starting password; staff change it here.
+  function passwordCard() {
+    var cur = el('input', { attrs: { type: 'password', autocomplete: 'current-password', maxlength: '128' } });
+    var next = el('input', { attrs: { type: 'password', autocomplete: 'new-password', minlength: '8', maxlength: '128' } });
+    var again = el('input', { attrs: { type: 'password', autocomplete: 'new-password', minlength: '8', maxlength: '128' } });
+    var f = function (label, i) { return el('label', { className: 'ws-field' }, [el('span', { text: label }), i]); };
+    return el('section', { className: 'ui-card st-password' }, [
+      el('h2', { text: 'Change password' }),
+      el('p', { className: 'ui-muted', text: 'Your kitchen manager gave you a starting password. Change it to one only you know.' }),
+      el('div', { className: 'st-password-grid' }, [f('Current password', cur), f('New password', next), f('New password again', again)]),
+      el('p', { className: 'ws-fine', text: 'At least 8 characters with a letter and a number.' }),
+      el('div', {}, [btn('Change password', function () {
+        if (!cur.value) { cur.focus(); return toast('Enter your current password.', true); }
+        if (next.value !== again.value) { again.focus(); return toast('The new passwords do not match.', true); }
+        return api('/api/me/password', { method: 'PUT', body: { currentPassword: cur.value, newPassword: next.value } }).then(function () {
+          cur.value = next.value = again.value = '';
+          toast('Your password has been changed.');
+        }).catch(function (e) {
+          var fe = e.fieldErrors || {};
+          (fe.currentPassword ? cur : fe.newPassword ? next : cur).focus();
+          toast(fe.currentPassword || fe.newPassword || e.message, true);
+        });
+      }, 'is-primary')]),
+    ]);
   }
 
   A.VIEWS.shift = { label: 'My shift', render: viewShift, poll: true };

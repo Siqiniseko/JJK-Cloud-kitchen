@@ -93,6 +93,7 @@ function createManagementRouter({ repo, requireRole, verifyCsrf, toUserDto, vali
     if (!validators.email(email)) fieldErrors.email = 'Enter a valid email address.';
     if (!validators.phone(phoneNumber)) fieldErrors.phoneNumber = 'Enter a valid phone number (9 to 15 digits).';
     if (!rules.isValidRole(role)) fieldErrors.role = 'Choose a valid role.';
+    else if (role === SYSTEM_ROLES.KITCHEN_STAFF) fieldErrors.role = 'Kitchen Staff logins are created by their kitchen (My kitchen → Staff).';
     const pwError = validators.password(password);
     if (pwError) fieldErrors.password = pwError;
     if (Object.keys(fieldErrors).length) {

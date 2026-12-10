@@ -37,6 +37,8 @@ and the admin panel at `/admin.html` (partner applications, document review, cus
   Orders can also be rejected, cancelled or refunded. The server checks every step and who is allowed to make it.
 - **Kitchen partners:** a partner signs up with 7 documents and follows their application on *My application* (`/Kitchen.html`).
   Operations reviews it (Applied → Under review → Approved → Active). On approval the partner becomes a Kitchen Manager.
+- **Kitchen staff logins:** the kitchen manager creates them on *Kitchen → Staff → Create staff login* (name, email, phone,
+  starting password). The login works straight away and is linked to that kitchen; staff change the password on *My kitchen*.
 - **Food photos:** kitchen managers add a photo for each dish on *Menu & photos* (JPG, PNG or WebP, up to 3 MB).
   Customers see the photos on the menu. Photos are kept in a private Supabase Storage bucket and served by the app.
 - **Customers** can edit their name, email, phone and password, and save their usual area, address and collect/delivery choice.
@@ -54,7 +56,7 @@ Copy `.env.example` to `.env`.
 
 ## Database (Supabase)
 
-Run the files in `supabase/migrations/` in order (`001` to `007`) in the Supabase SQL editor, or with `supabase db push`.
+Run the files in `supabase/migrations/` in order (`001` to `008`) in the Supabase SQL editor, or with `supabase db push`.
 Every table has row-level security on with no policies, so only the server (using the service-role key) can read or write.
 Money is stored in cents (ZAR).
 

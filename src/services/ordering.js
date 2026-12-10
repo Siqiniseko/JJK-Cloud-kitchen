@@ -5,6 +5,7 @@
  * Authorisation is enforced here, per action and per record (least privilege).
  */
 const crypto = require('crypto');
+const bcrypt = require('bcryptjs');
 const store = require('../db/store');
 const photos = require('../db/photos');
 const rules = require('../domain/orders');
@@ -46,7 +47,7 @@ const requireUuid = (id, what = 'Record') => {
   if (!UUID.test(String(id || ''))) throw new AppError(404, `${what} not found.`);
 };
 
-function createOrderingService({ repo }) {
+function createOrderingService({ repo, validators }) {
   async function audit(user, action, targetId, details) {
     await repo.recordAudit(user ? user.id : 'system', action, targetId, details);
   }
@@ -772,12 +773,48 @@ async function getKitchenBanner(kitchenId) {
     return row && row.photo_path ? photos.readPhoto(row.photo_path) : null;
   }
 
+  /**
+   * The kitchen manager (or operations) creates a Kitchen Staff login for their kitchen: name, email, phone and a
+   * starting password. The account is linked to the kitchen straight away; the staff member can change the password later.
+   */
+  async function createStaffAccount(user, kitchenId, body) {
+    await assertManagesKitchen(user, kitchenId);
+    const kitchen = await store.get('kitchens', { id: kitchenId });
+    if (!kitchen) throw new AppError(404, 'Kitchen not found.');
+    const b = body || {};
+    const fullName = str(b.fullName, 120);
+    const email = str(b.email, 260).toLowerCase();
+    const phoneNumber = str(b.phoneNumber, 30);
+    const password = typeof b.password === 'string' ? b.password : '';
+    const fieldErrors = {};
+    if (fullName.length < 2 || fullName.length > 80) fieldErrors.fullName = 'Enter their name (2–80 characters).';
+    if (!validators.email(email)) fieldErrors.email = 'Enter a valid email address.';
+    if (!validators.phone(phoneNumber)) fieldErrors.phoneNumber = 'Enter a valid phone number (9 to 15 digits).';
+    const pwError = validators.password(password);
+    if (pwError) fieldErrors.password = pwError;
+    if (Object.keys(fieldErrors).length) throw new AppError(400, 'Please check the highlighted fields.', fieldErrors);
+    if (await repo.findUserByEmail(email)) {
+      throw new AppError(409, 'This email already has an account. If they are Kitchen Staff, add them with "Add existing staff" instead.', { email: 'Already registered.' });
+    }
+    let staff;
+    try {
+      staff = await repo.createCustomerUser({ fullName, email, phoneNumber, passwordHash: await bcrypt.hash(password, 12), role: 'KITCHEN_STAFF' });
+    } catch (err) {
+      if (err && err.code === 'DUPLICATE_EMAIL') throw new AppError(409, 'This email already has an account.', { email: 'Already registered.' });
+      throw err;
+    }
+    await store.insert('kitchen_members', { kitchen_id: kitchenId, user_id: staff.id });
+    await audit(user, 'USER_CREATED', staff.id, `Created KITCHEN_STAFF account for ${email} (${kitchen.name})`);
+    await audit(user, 'KITCHEN_STAFF_ADDED', kitchenId, email);
+    return { staff: { id: staff.id, fullName: staff.fullName, email: staff.email }, signInUrl: '/' };
+  }
+
   async function addStaff(user, kitchenId, body) {
     await assertManagesKitchen(user, kitchenId);
     const email = str(body && body.email, 254).toLowerCase();
     const staff = email ? await repo.findUserByEmail(email) : null;
     if (!staff || !staff.active || staff.role !== 'KITCHEN_STAFF') {
-      throw new AppError(400, 'No active Kitchen Staff account with that email. Ask an operations manager to create one.', { email: 'Not found.' });
+      throw new AppError(400, 'No active Kitchen Staff account with that email. Create a new staff login instead.', { email: 'Not found.' });
     }
     if (await store.get('kitchen_members', { kitchen_id: kitchenId, user_id: staff.id })) return { added: false };
     await store.insert('kitchen_members', { kitchen_id: kitchenId, user_id: staff.id });
@@ -867,7 +904,7 @@ async function getKitchenBanner(kitchenId) {
 
   return {
     serviceAreas, menuForArea, staffMenu, saveCategory, saveMenuItem,
-    createOrder, payOrder, getOrder, listOrders, transition, qualityCheck, assignDelivery,
+    createOrder, payOrder, getOrder, listOrders, transition, qualityCheck, assignDelivery, createStaffAccount,
     eligibleKitchensForOrder, reassign, addFeedback, listFeedback,
     myKitchens, updateKitchen, setItemAvailability, addStaff, removeStaff,
     getProfile, updateProfile, dashboard, reports, listOperators,

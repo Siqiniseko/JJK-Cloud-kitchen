@@ -920,6 +920,12 @@ app.get('/api/admin/customers/:id', requireRole(...MANAGEMENT_ROLES), async (req
   }
 });
 
+const accountValidators = {
+  email: (email) => EMAIL_PATTERN.test(email) && email.length <= 254,
+  phone: isValidPhoneNumber,
+  password: passwordError,
+};
+
 // /api/management/* — users & roles, kitchen partner approvals, audit log (operations managers)
 app.use(
   '/api/management',
@@ -928,11 +934,7 @@ app.use(
     requireRole,
     verifyCsrf: verifyCsrfForMutation,
     toUserDto,
-    validators: {
-      email: (email) => EMAIL_PATTERN.test(email) && email.length <= 254,
-      phone: isValidPhoneNumber,
-      password: passwordError,
-    },
+    validators: accountValidators,
   })
 );
 app.use('/api/management', (_req, res) => res.status(404).json({ error: 'Not found.' }));
@@ -941,7 +943,7 @@ app.use('/api/management', (_req, res) => res.status(404).json({ error: 'Not fou
 app.use(
   '/api',
   createAppRouter({
-    service: createOrderingService({ repo }),
+    service: createOrderingService({ repo, validators: accountValidators }),
     requireAuth,
     verifyCsrf: verifyCsrfForMutation,
   })
