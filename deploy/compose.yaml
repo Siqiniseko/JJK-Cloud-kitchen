@@ -1,0 +1,51 @@
+# JJKhozatech Cloud Kitchen: the app behind Caddy (automatic HTTPS), for Podman.
+#
+#   podman compose -f deploy/compose.yaml --env-file .env up -d --build
+#
+# Settings come from the .env file in the project root (never committed). On staging,
+# the GitHub Actions deploy job writes that file from GitHub Secrets. See docs/DEPLOYMENT.md.
+name: jjk-cloud-kitchen
+
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    image: localhost/jjk-cloud-kitchen:${IMAGE_TAG:-latest}
+    env_file:
+      - ${APP_ENV_FILE:-../.env}
+    environment:
+      PORT: "3000"
+      NODE_ENV: production
+    # Only Caddy talks to the app; it is not published on the host.
+    expose:
+      - "3000"
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+
+  caddy:
+    image: docker.io/library/caddy:2-alpine
+    depends_on:
+      - app
+    environment:
+      # A real domain (e.g. staging.jjkhozatech.co.za) gets a free Let's Encrypt certificate.
+      # "localhost" gets a certificate from Caddy's own local authority (browser warning until trusted).
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro,Z
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+
+volumes:
+  # Keeps the HTTPS certificates between deploys.
+  caddy_data:
+  caddy_config:

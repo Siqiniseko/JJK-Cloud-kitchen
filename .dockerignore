@@ -6,3 +6,13 @@ dist
 !.env.example
 *.log
 coverage
+
+.github
+deploy
+docs
+tests
+scripts
+*.md
+.vscode
+.claude
+firebase-applet-config.json

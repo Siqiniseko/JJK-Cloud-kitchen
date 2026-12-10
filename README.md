@@ -62,6 +62,8 @@ Copy `.env.example` to `.env`.
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | Sends verification codes by SMS (Twilio). |
 | `SMS_DEFAULT_COUNTRY_CODE` | Country code for local numbers like 082…; defaults to 27 (South Africa). |
 | `ALLOW_CODE_PREVIEW` | `true` shows codes on screen in production when no email/SMS service is set up. Demos only. |
+| `FIREBASE_API_KEY`, `FIREBASE_PROJECT_ID`, `FIREBASE_AUTH_DOMAIN`, `FIREBASE_APP_ID`, … | Google/Apple sign-in. Served to the browser from `/firebase-config.js`; without them those buttons are switched off. |
+| `SITE_ADDRESS`, `HTTP_PORT`, `HTTPS_PORT` | Caddy (Podman): the domain to serve over HTTPS, and the host ports. |
 | `PORT` | Defaults to 3000. |
 
 ## Database (Supabase)
@@ -89,6 +91,10 @@ src/domain/        Order and role rules
 src/db/            Supabase or in-memory storage, food photos, demo data
 supabase/migrations/  Database schema
 tests/             Automated tests
+deploy/            Podman compose file and Caddyfile (HTTPS)
+.github/workflows/ CI (pull requests) and staging deploy
+scripts/           check-secrets.js (credential scan)
+docs/              Deployment and database (DBeaver, ERD) guides
 ```
 
 ## Tests
@@ -98,12 +104,19 @@ npm test       # order rules, permissions, management API and full order journey
 npm run lint
 ```
 
-## Docker
+## Containers, HTTPS and CI/CD
+
+The app runs in Podman behind Caddy (automatic HTTPS). GitHub Actions checks every pull request into `develop`
+and deploys `develop` to staging through a self-hosted runner. Settings come from `.env` locally and from GitHub
+Secrets on staging; `npm run check:secrets` fails the build if a credential is committed.
 
 ```bash
-docker build -t jjk-cloud-kitchen .
-docker run -p 3000:3000 --env-file .env jjk-cloud-kitchen
+cp .env.example .env   # fill in
+podman compose -f deploy/compose.yaml --env-file .env up -d --build
 ```
+
+- Full guide (runner, secrets, branch flow, rollback): [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
+- Database in DBeaver and the ERD: [docs/DATABASE.md](docs/DATABASE.md)
 
 ## Known limitations
 

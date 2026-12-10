@@ -6,7 +6,7 @@ import {
   signOut,
 } from 'firebase/auth';
 import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
-import { auth, db, OperationType, handleFirestoreError } from './firebase.js';
+import { auth, db, firebaseReady, OperationType, handleFirestoreError } from './firebase.js';
 
 const UID_PATTERN = /^[a-zA-Z0-9_\-]+$/;
 
@@ -319,6 +319,15 @@ async function handleProviderSignIn(providerKey, buttons) {
 }
 
 function initAuth() {
+  if (!firebaseReady) {
+    // Google/Apple sign-in needs the FIREBASE_* settings on the server. Email sign-in still works.
+    document.querySelectorAll('[data-auth-provider]').forEach((button) => {
+      button.addEventListener('click', () => {
+        showNotice('Google and Apple sign-in are not available right now. Please use your email and password.', 'error');
+      });
+    });
+    return;
+  }
   if (window.JJKAuthUI && typeof window.JJKAuthUI.registerOAuthSignOut === 'function') {
     window.JJKAuthUI.registerOAuthSignOut(() => signOut(auth));
   }

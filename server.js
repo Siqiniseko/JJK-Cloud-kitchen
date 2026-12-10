@@ -1171,6 +1171,27 @@ app.use((req, res, next) => {
   next();
 });
 
+// Public Firebase web settings for Google/Apple sign-in, read from the environment (never stored in the repo).
+const FIREBASE_PUBLIC_ENV = Object.freeze({
+  apiKey: 'FIREBASE_API_KEY',
+  authDomain: 'FIREBASE_AUTH_DOMAIN',
+  projectId: 'FIREBASE_PROJECT_ID',
+  appId: 'FIREBASE_APP_ID',
+  storageBucket: 'FIREBASE_STORAGE_BUCKET',
+  messagingSenderId: 'FIREBASE_MESSAGING_SENDER_ID',
+  firestoreDatabaseId: 'FIREBASE_FIRESTORE_DATABASE_ID',
+});
+app.get('/firebase-config.js', (_req, res) => {
+  const config = {};
+  for (const [key, envName] of Object.entries(FIREBASE_PUBLIC_ENV)) {
+    const value = (process.env[envName] || '').trim();
+    if (value) config[key] = value;
+  }
+  res.set('Content-Type', 'application/javascript; charset=utf-8');
+  res.set('Cache-Control', 'no-store');
+  res.send(`window.JJK_FIREBASE_CONFIG = ${JSON.stringify(config).replace(/</g, '\\u003c')};\n`);
+});
+
 app.get('/auth.bundle.js', (_req, res) => {
   res.sendFile(path.join(__dirname, 'dist', 'auth.bundle.js'));
 });

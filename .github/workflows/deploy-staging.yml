@@ -1,0 +1,120 @@
+# Deploys develop to staging after CI passes, on JJKhozatech's self-hosted runner.
+#
+# The runner must be registered with the labels: self-hosted, linux, staging
+# and have Podman with `podman compose` (podman-compose) installed. See docs/DEPLOYMENT.md.
+# All settings come from the "staging" GitHub environment (Secrets and Variables).
+name: Deploy to staging
+
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    name: Deploy with Podman
+    needs: ci
+    runs-on: [self-hosted, linux, staging]
+    environment:
+      name: staging
+      url: https://${{ vars.SITE_ADDRESS }}
+    timeout-minutes: 20
+    env:
+      COMPOSE_FILE: deploy/compose.yaml
+      COMPOSE_PROJECT_NAME: jjk-cloud-kitchen-staging
+      IMAGE_TAG: ${{ github.sha }}
+      SITE_ADDRESS: ${{ vars.SITE_ADDRESS }}
+      HTTP_PORT: ${{ vars.HTTP_PORT || '80' }}
+      HTTPS_PORT: ${{ vars.HTTPS_PORT || '443' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check required settings
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+        run: |
+          missing=""
+          [ -n "$SITE_ADDRESS" ] || missing="$missing SITE_ADDRESS(variable)"
+          [ -n "$SUPABASE_URL" ] || missing="$missing SUPABASE_URL"
+          [ -n "$SUPABASE_SERVICE_ROLE_KEY" ] || missing="$missing SUPABASE_SERVICE_ROLE_KEY"
+          [ ${#JWT_SECRET} -ge 32 ] || missing="$missing JWT_SECRET(32+ chars)"
+          if [ -n "$missing" ]; then echo "Missing staging settings:$missing"; exit 1; fi
+
+      # Written only for this deploy, readable only by the runner user, and deleted at the end.
+      - name: Write the app settings file from GitHub Secrets
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          OPS_EMAIL: ${{ secrets.OPS_EMAIL }}
+          OPS_PASSWORD: ${{ secrets.OPS_PASSWORD }}
+          OPS_NAME: ${{ vars.OPS_NAME }}
+          OPS_PHONE: ${{ vars.OPS_PHONE }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          MAIL_FROM_NAME: ${{ vars.MAIL_FROM_NAME }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          MAIL_FROM: ${{ vars.MAIL_FROM }}
+          TWILIO_ACCOUNT_SID: ${{ secrets.TWILIO_ACCOUNT_SID }}
+          TWILIO_AUTH_TOKEN: ${{ secrets.TWILIO_AUTH_TOKEN }}
+          TWILIO_FROM_NUMBER: ${{ vars.TWILIO_FROM_NUMBER }}
+          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
+          FIREBASE_AUTH_DOMAIN: ${{ vars.FIREBASE_AUTH_DOMAIN }}
+          FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+          FIREBASE_APP_ID: ${{ vars.FIREBASE_APP_ID }}
+          FIREBASE_STORAGE_BUCKET: ${{ vars.FIREBASE_STORAGE_BUCKET }}
+          FIREBASE_MESSAGING_SENDER_ID: ${{ vars.FIREBASE_MESSAGING_SENDER_ID }}
+          FIREBASE_FIRESTORE_DATABASE_ID: ${{ vars.FIREBASE_FIRESTORE_DATABASE_ID }}
+        run: |
+          umask 077
+          : > .env
+          for name in SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY JWT_SECRET OPS_EMAIL OPS_PASSWORD OPS_NAME OPS_PHONE \
+                      GMAIL_USER GMAIL_APP_PASSWORD MAIL_FROM_NAME RESEND_API_KEY MAIL_FROM \
+                      TWILIO_ACCOUNT_SID TWILIO_AUTH_TOKEN TWILIO_FROM_NUMBER \
+                      FIREBASE_API_KEY FIREBASE_AUTH_DOMAIN FIREBASE_PROJECT_ID FIREBASE_APP_ID \
+                      FIREBASE_STORAGE_BUCKET FIREBASE_MESSAGING_SENDER_ID FIREBASE_FIRESTORE_DATABASE_ID; do
+            value="${!name}"
+            # One line per setting; a value with a line break would break the file.
+            case "$value" in *$'\n'*) echo "$name contains a line break"; exit 1;; esac
+            [ -n "$value" ] && printf '%s=%s\n' "$name" "$value" >> .env
+          done
+          printf 'NODE_ENV=production\n' >> .env
+
+      - name: Build the new version
+        run: podman compose --env-file .env build app
+
+      - name: Start it (Caddy keeps its certificates between deploys)
+        run: podman compose --env-file .env up -d --remove-orphans
+
+      - name: Check it is healthy over HTTPS
+        run: |
+          # A real domain must have a valid certificate; localhost or an IP uses Caddy's own one.
+          tls=""
+          case "$SITE_ADDRESS" in localhost|*.localhost|[0-9]*.[0-9]*.[0-9]*.[0-9]*) tls="--insecure";; esac
+          for i in $(seq 1 40); do
+            if curl -fsS $tls --resolve "${SITE_ADDRESS}:${HTTPS_PORT}:127.0.0.1" "https://${SITE_ADDRESS}:${HTTPS_PORT}/api/health"; then
+              echo; echo "Staging is up: https://${SITE_ADDRESS}"; exit 0
+            fi
+            sleep 3
+          done
+          echo "Staging did not become healthy. Recent logs:"
+          podman compose --env-file .env logs --tail 80
+          exit 1
+
+      - name: Remove the settings file and old images
+        if: always()
+        run: |
+          rm -f .env
+          podman image prune -f --filter "until=168h" || true

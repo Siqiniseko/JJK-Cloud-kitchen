@@ -6,3 +6,10 @@ coverage/
 !.env.example
 *.log
 firebase-debug.log
+
+# Firebase web settings now come from FIREBASE_* in .env
+firebase-applet-config.json
+
+# DBeaver project files (connection settings stay on your computer)
+.dbeaver/
+.dbeaver-data-sources*.json

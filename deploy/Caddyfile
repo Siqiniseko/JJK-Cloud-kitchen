@@ -1,0 +1,29 @@
+# Caddy in front of the app: automatic HTTPS, compression and security headers.
+# SITE_ADDRESS comes from deploy/compose.yaml. Let's Encrypt certificates need no account email.
+
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	# A kitchen partner application uploads 7 documents of up to 10 MB each.
+	request_body {
+		max_size 80MB
+	}
+
+	reverse_proxy app:3000 {
+		health_uri /api/health
+		health_interval 30s
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

@@ -1,0 +1,72 @@
+# Checks every pull request into develop (and main): secret scan, lint, tests, build,
+# then builds the container with Podman and makes sure it starts and answers /api/health.
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  # Pushes to develop run these checks through deploy-staging.yml before deploying.
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Lint, tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: No credentials in the repo
+        run: npm run check:secrets
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+  container:
+    name: Container builds and starts (Podman)
+    runs-on: ubuntu-latest
+    needs: checks
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: podman build --tag localhost/jjk-cloud-kitchen:ci .
+
+      - name: Start and check health
+        run: |
+          podman run -d --name jjk-ci -p 3000:3000 --read-only --tmpfs /tmp \
+            -e JWT_SECRET="ci-only-$(openssl rand -hex 24)" \
+            localhost/jjk-cloud-kitchen:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/api/health; then echo; exit 0; fi
+            sleep 2
+          done
+          echo "The container did not become healthy."
+          podman logs jjk-ci
+          exit 1
+
+      - name: Stop
+        if: always()
+        run: podman rm -f jjk-ci || true
