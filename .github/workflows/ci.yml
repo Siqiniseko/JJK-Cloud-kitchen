@@ -40,6 +40,9 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Shell scripts (ShellCheck)
+        run: shellcheck scripts/*.sh
+
       - name: Tests
         run: npm test
 

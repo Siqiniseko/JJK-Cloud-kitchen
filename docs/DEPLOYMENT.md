@@ -56,6 +56,14 @@ podman compose -f deploy/compose.yaml --env-file .env up -d --build
 
 ## Staging server: one-time setup (JJKhozatech)
 
+**Quick way:** copy [`scripts/setup-staging-runner.sh`](../scripts/setup-staging-runner.sh) to the server and run
+`bash setup-staging-runner.sh` as the deploy user (not root). It does steps 1, 3 and 4 below: installs Podman and
+`podman-compose`, allows ports 80/443, turns on linger, opens the firewall, downloads the runner (checked against
+GitHub's checksum), asks for the runner token without showing it, registers the runner with the `staging` label and
+starts it as a service. Running it again skips what is already done. You still do step 2 (DNS) and the GitHub settings.
+
+Or by hand:
+
 1. **Server**: Linux with Podman 4+, `podman-compose`, `curl` and `git`. Open ports 80 and 443 in the firewall.
 2. **Domain**: point a DNS `A` record (e.g. `staging.jjkhozatech.co.za`) at the server's public IP.
    Caddy needs ports 80/443 reachable from the internet to get the Let's Encrypt certificate.
