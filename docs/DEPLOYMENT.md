@@ -20,8 +20,9 @@ feature branch ──PR──> develop ──(CI passes)──> staging deploy (
 
 | Workflow | When | What it does | Runs on |
 |----------|------|--------------|---------|
-| `.github/workflows/ci.yml` | Every pull request into `develop` or `main` | Secret scan, lint, 39 tests, build, then builds the container with Podman and checks it starts and answers `/api/health` | GitHub-hosted (`ubuntu-latest`) |
+| `.github/workflows/ci.yml` | Every pull request into `develop` or `main`, and every push to `main` | Secret scan, lint, tests, build, then builds the container with Podman and checks it starts and answers `/api/health` | GitHub-hosted (`ubuntu-latest`) |
 | `.github/workflows/deploy-staging.yml` | Every push/merge to `develop` (or **Run workflow** by hand) | Runs CI again, then on the staging server: writes `.env` from GitHub Secrets, builds, starts with `podman compose`, checks `https://<site>/api/health`, deletes `.env` | Self-hosted runner labelled `staging` |
+| `.github/workflows/sync-develop.yml` | Every push to `main` (Cloud-Kitchens only) | Fast-forwards `develop` to `main` (never a force push) and starts **Deploy to staging**, so staging gets every commit with no laptop involved. If `develop` has commits that are not on `main`, it pushes nothing and fails with a list of them. | GitHub-hosted (`ubuntu-latest`) |
 
 Pull requests never run on the self-hosted runner, so code from a pull request cannot reach the staging server
 before someone merges it.
@@ -32,6 +33,10 @@ Settings → Branches → add a rule for `develop` (and `main`):
 
 - Require a pull request before merging.
 - Require status checks to pass: **Lint, tests and build** and **Container builds and starts (Podman)**.
+- For `develop`, let **GitHub Actions** bypass the pull-request rule, or the main-to-develop sync cannot push.
+
+The sync also needs Settings → Actions → General → Workflow permissions set to **Read and write permissions**.
+Without it, the **Sync develop with main** run fails with "Permission denied" and nothing else changes.
 
 ## Run it locally with Podman
 
@@ -104,6 +109,7 @@ With the GitHub CLI, an admin can set them without the value appearing in shell 
 
 ## Deploying
 
+- Push or merge into `main`: **Sync develop with main** updates `develop` and starts **Deploy to staging**.
 - Merge a pull request into `develop`: the **Deploy to staging** workflow runs automatically.
 - Or GitHub → Actions → **Deploy to staging** → **Run workflow**.
 - Watch progress in the Actions tab; the last step prints the staging URL once `/api/health` answers over HTTPS.

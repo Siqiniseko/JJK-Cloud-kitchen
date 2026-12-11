@@ -1,0 +1,66 @@
+# Keeps develop up to date with main, so staging always gets every commit.
+#
+# Each push to main fast-forwards develop to main (never a force push), then starts
+# "Deploy to staging" for it. A push made with the workflow's own token does not start
+# other workflows by itself, which is why the deploy is started here explicitly.
+#
+# If develop has commits that main does not, nothing is pushed and this run fails with a
+# message, so a person can decide what to do.
+#
+# Needs: Settings -> Actions -> General -> Workflow permissions = "Read and write", and,
+# if develop is protected, permission for GitHub Actions to push to it.
+name: Sync develop with main
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: sync-develop
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Fast-forward develop and deploy staging
+    # Only the team repository deploys staging.
+    if: github.repository == 'jjkhozatech/Cloud-Kitchens'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Fast-forward develop to main
+        id: sync
+        run: |
+          git fetch origin develop || true
+          main=$(git rev-parse HEAD)
+          if ! git rev-parse --verify -q origin/develop >/dev/null; then
+            echo "develop does not exist yet; creating it from main."
+          elif [ "$(git rev-parse origin/develop)" = "$main" ]; then
+            echo "develop is already up to date with main."
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          elif ! git merge-base --is-ancestor origin/develop "$main"; then
+            echo "::error::develop has commits that are not on main, so it cannot be updated automatically."
+            echo "Commits only on develop:"
+            git log --oneline "$main..origin/develop"
+            echo "Merge them into main (or remove them from develop), then run this workflow again."
+            exit 1
+          fi
+          git push origin "$main:refs/heads/develop"
+          echo "develop is now at $(git rev-parse --short "$main")."
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Start Deploy to staging
+        if: steps.sync.outputs.pushed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy-staging.yml --ref develop --repo "$GITHUB_REPOSITORY"
