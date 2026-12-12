@@ -5,10 +5,11 @@
 
 .ui-app { display: grid; grid-template-columns: 250px minmax(0, 1fr); min-height: 100dvh; }
 .ui-sidebar { position: sticky; top: 0; height: 100dvh; display: flex; flex-direction: column; gap: 28px; padding: 26px 18px; background: #1d3f34; color: #f6efe1; }
-.ui-brand { gap: 10px; }
+.ui-brand { gap: 6px 10px; flex-wrap: wrap; }
 .ui-brand .brand-name { color: #fff8ec; font: 800 19px var(--app-font-serif); }
 .ui-brand .brand-name span { color: #e7b86a; }
 .ui-brand .brand-caption { font: 700 10px var(--app-font-sans); letter-spacing: .14em; padding: 3px 7px; border-radius: 999px; background: hsl(40 60% 66% / .18); color: #f0cf94; }
+.ui-brand .brand-logo { width: 40px; height: 40px; flex: none; border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 2px hsl(42 70% 60% / .55), 0 4px 12px hsl(0 0% 0% / .25); }
 .ui-nav { display: grid; gap: 4px; }
 .ui-nav button { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 10px 12px; border-radius: 8px; text-align: left; font: 600 14px var(--app-font-sans); color: #d7e1da; cursor: pointer; transition: background .15s, color .15s; }
 .ui-nav button:hover { background: hsl(160 30% 100% / .06); color: #fff; }

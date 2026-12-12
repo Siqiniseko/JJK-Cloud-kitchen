@@ -63,6 +63,11 @@ h1, h2, h3 { font-family: var(--serif); line-height: 1.08; letter-spacing: -.02e
 .site-header__inner { display: flex; align-items: center; gap: 20px; min-height: 68px; }
 .brand { display: inline-flex; align-items: center; gap: 10px; }
 .brand__mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--sun); color: var(--green); }
+.brand__logo { width: 44px; height: 44px; flex: none; border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 2px hsl(42 70% 60% / .55), 0 4px 12px hsl(0 0% 0% / .25); }
+/* Brand banner under the hero */
+.brand-banner { padding: 28px 0; background: var(--green); }
+.brand-banner img { display: block; width: 100%; height: auto; border-radius: 16px; box-shadow: 0 14px 36px hsl(160 40% 8% / .35); }
+@media (max-width: 640px) { .brand-banner { padding: 18px 0; } .brand-banner img { border-radius: 10px; } .brand__logo { width: 38px; height: 38px; } }
 .brand__name { font: 800 19px var(--serif); letter-spacing: -.02em; color: #fff8ec; }
 .brand__name span { color: var(--sun); }
 .brand__tag { padding: 3px 9px; border: 1px solid hsl(40 40% 96% / .25); border-radius: 999px; font: 700 10px var(--sans); letter-spacing: .12em; text-transform: uppercase; color: hsl(40 40% 96% / .75); }
