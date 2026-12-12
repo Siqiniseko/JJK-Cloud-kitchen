@@ -28,7 +28,8 @@ jobs:
     environment:
       name: staging
       url: https://${{ vars.SITE_ADDRESS }}
-    timeout-minutes: 20
+    # Room for image download retries on a slow line; a normal deploy takes 1-2 minutes.
+    timeout-minutes: 40
     env:
       COMPOSE_FILE: deploy/compose.yaml
       COMPOSE_PROJECT_NAME: jjk-cloud-kitchen-staging
@@ -95,6 +96,24 @@ jobs:
             [ -n "$value" ] && printf '%s=%s\n' "$name" "$value" >> .env
           done
           printf 'NODE_ENV=production\n' >> .env
+
+      # On a slow line a download can freeze and never finish, which used to hang the deploy
+      # until the job timed out. Each attempt has a time limit; layers that finished are kept,
+      # so a retry carries on from there. Images already on the server are not downloaded again.
+      - name: Download base images
+        run: |
+          images="$(sed -n 's/^FROM \([^ ]*\).*/\1/p' Dockerfile; sed -n 's/^ *image: *\([^$ ]*\) *$/\1/p' deploy/compose.yaml)"
+          images="$(printf '%s\n' "$images" | tr -d '\r')"
+          for image in $(printf '%s\n' $images | sort -u); do
+            case "$image" in */*) ;; *) image="docker.io/library/$image";; esac
+            if podman image exists "$image"; then echo "$image: already on this server"; continue; fi
+            for attempt in 1 2 3; do
+              echo "$image: downloading (attempt $attempt of 3)"
+              if timeout 420 podman pull -q "$image" >/dev/null; then echo "$image: done"; break; fi
+              if [ "$attempt" = 3 ]; then echo "Could not download $image; try the deploy again later."; exit 1; fi
+              sleep 10
+            done
+          done
 
       - name: Build the new version
         run: podman compose --env-file .env build app
