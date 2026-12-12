@@ -100,7 +100,13 @@ jobs:
         run: podman compose --env-file .env build app
 
       - name: Start it (Caddy keeps its certificates between deploys)
-        run: podman compose --env-file .env up -d --remove-orphans
+        env:
+          # When a job ends, the runner stops every process the job started. Rootless Podman's
+          # port forwarder and container DNS are such processes, so without this the site
+          # passes the health check and then goes offline as soon as the job finishes.
+          RUNNER_TRACKING_ID: ""
+        # --force-recreate restarts running containers too, so those helpers always start here.
+        run: podman compose --env-file .env up -d --remove-orphans --force-recreate
 
       - name: Check it is healthy over HTTPS
         run: |

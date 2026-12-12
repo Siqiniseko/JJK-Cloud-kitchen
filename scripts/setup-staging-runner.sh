@@ -97,7 +97,10 @@ else
   fi
   TARBALL="actions-runner-linux-${ARCH}-${RUNNER_VERSION}.tar.gz"
   note "Downloading runner $RUNNER_VERSION ($ARCH)."
-  curl -fsSL -o "$TARBALL" "https://github.com/actions/runner/releases/download/v${RUNNER_VERSION}/${TARBALL}"
+  # -C - continues a download that stopped part-way; the speed limit gives up on a stalled one so a rerun can resume it.
+  curl -fSL --retry 5 --retry-delay 5 --speed-limit 1024 --speed-time 60 -C - -o "$TARBALL" \
+    "https://github.com/actions/runner/releases/download/v${RUNNER_VERSION}/${TARBALL}" \
+    || fail "the runner download stopped. Run this script again; it continues where it left off."
 
   # Check the download against the checksum GitHub publishes with the release.
   if [ -z "${RUNNER_SHA256:-}" ]; then
