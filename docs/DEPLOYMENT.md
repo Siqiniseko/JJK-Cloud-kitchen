@@ -58,7 +58,7 @@ podman compose -f deploy/compose.yaml --env-file .env up -d --build
 
 **Quick way:** copy [`scripts/setup-staging-runner.sh`](../scripts/setup-staging-runner.sh) to the server and run
 `bash setup-staging-runner.sh` as the deploy user (not root). It does steps 1, 3 and 4 below: installs Podman and
-`podman-compose`, allows ports 80/443, turns on linger, opens the firewall, downloads the runner (checked against
+`podman-compose`, allows ports 80/443, turns on linger and Podman's restart-after-reboot service, opens the firewall, downloads the runner (checked against
 GitHub's checksum), asks for the runner token without showing it, registers the runner with the `staging` label and
 starts it as a service. Running it again skips what is already done. You still do step 2 (DNS) and the GitHub settings.
 
@@ -70,6 +70,8 @@ Or by hand:
 3. **Rootless Podman** (recommended): create a user for the runner, e.g. `jjk-deploy`, then
    - `sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80` (and add it to `/etc/sysctl.d/` to keep it),
    - `sudo loginctl enable-linger jjk-deploy` so the containers keep running after logout and reboot.
+   - as that user: `systemctl --user enable --now podman-restart.service`. Rootless Podman has no daemon; this
+     service starts the containers (`restart: always` in `deploy/compose.yaml`) again after a reboot.
 4. **Register the runner** as that user. In GitHub: repo → Settings → Actions → Runners → **New self-hosted runner**
    (Linux). Follow GitHub's download steps, then configure it with the `staging` label:
    ```sh

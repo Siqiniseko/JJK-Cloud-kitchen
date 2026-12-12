@@ -69,6 +69,12 @@ note "ip_unprivileged_port_start = $(sysctl -n net.ipv4.ip_unprivileged_port_sta
 step "3/6 Keep containers running after logout and reboot"
 sudo loginctl enable-linger "$DEPLOY_USER"
 note "linger is on for $DEPLOY_USER."
+# Rootless Podman has no daemon: this user service starts the containers again after a reboot.
+if systemctl --user enable --now podman-restart.service >/dev/null 2>&1; then
+  note "podman-restart is on: staging comes back by itself after a reboot."
+else
+  note "Could not turn on podman-restart. After a reboot, run: systemctl --user enable --now podman-restart.service"
+fi
 
 # ------------------------------------------------------------------ 4. firewall
 step "4/6 Firewall: open 80 and 443"

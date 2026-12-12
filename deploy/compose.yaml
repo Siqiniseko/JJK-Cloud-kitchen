@@ -20,7 +20,9 @@ services:
     # Only Caddy talks to the app; it is not published on the host.
     expose:
       - "3000"
-    restart: unless-stopped
+    # "always", not "unless-stopped": rootless Podman has no daemon, and its boot-time
+    # podman-restart service only brings back containers with restart: always.
+    restart: always
     read_only: true
     tmpfs:
       - /tmp
@@ -43,7 +45,7 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro,Z
       - caddy_data:/data
       - caddy_config:/config
-    restart: unless-stopped
+    restart: always
 
 volumes:
   # Keeps the HTTPS certificates between deploys.
