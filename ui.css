@@ -4,6 +4,9 @@
 .ui-gate-link { padding: 0 22px; text-decoration: none; }
 
 .ui-app { display: grid; grid-template-columns: 250px minmax(0, 1fr); min-height: 100dvh; }
+.ui-app { grid-template-rows: 1fr auto; }
+.ui-app > .ui-sidebar { grid-row: 1 / span 2; }
+.ui-footer { grid-column: 2; padding: 14px clamp(18px, 3vw, 40px) 20px; border-top: 1px solid #e6e1d4; color: #7a827c; font: 500 12px var(--app-font-sans); text-align: center; }
 .ui-sidebar { position: sticky; top: 0; height: 100dvh; display: flex; flex-direction: column; gap: 28px; padding: 26px 18px; background: #1d3f34; color: #f6efe1; }
 .ui-brand { gap: 6px 10px; flex-wrap: wrap; }
 .ui-brand .brand-name { color: #fff8ec; font: 800 19px var(--app-font-serif); }
@@ -104,6 +107,9 @@
 
 @media (max-width: 820px) {
   .ui-app { grid-template-columns: minmax(0, 1fr); }
+  .ui-app { grid-template-rows: auto 1fr auto; }
+  .ui-app > .ui-sidebar { grid-row: auto; }
+  .ui-footer { grid-column: auto; }
   .ui-sidebar { min-width: 0; position: static; height: auto; gap: 14px; padding: 16px; }
   .ui-stat-value { font-size: 24px; }
   /* Every menu button stays visible on a phone: they wrap onto a second row instead of hiding off-screen. */

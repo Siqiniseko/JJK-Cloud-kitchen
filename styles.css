@@ -316,6 +316,7 @@ button, input { font: inherit; letter-spacing: inherit; color: inherit; backgrou
 .text-link { color: #315b49; font-weight: 700; text-decoration: none; }
 .text-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .legal-line { margin-top: 13px; padding-top: 12px; border-top: 1px solid #efede5; color: #a1a79f; font-size: 8px; line-height: 1.5; text-align: center; }
+.copyright-line { margin: 8px 0 0; color: #8b928a; font-size: 10px; line-height: 1.5; text-align: center; }
 
 .password-strength { display: flex; align-items: center; gap: 9px; margin-top: 6px; }
 .strength-bars { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; flex: 1; }

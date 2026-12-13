@@ -724,3 +724,5 @@ td {
     .customer-summary,
     .detail-grid { grid-template-columns: repeat(2, 1fr); }
 }
+
+.admin-copyright { margin-top: 32px; padding-top: 14px; border-top: 1px solid rgba(0, 0, 0, .08); color: #7a827c; font-size: 12px; text-align: center; }
